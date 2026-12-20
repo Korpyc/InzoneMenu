@@ -1,0 +1,118 @@
+import AppKit
+import ServiceManagement
+
+protocol LoginControl {
+    var enabled: Bool { get }
+    var needsApproval: Bool { get }
+    func setEnabled(_ flag: Bool) throws
+}
+
+struct LoginItem: LoginControl {
+    let legacyURL: URL
+
+    init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        legacyURL = home.appendingPathComponent("Library/LaunchAgents/local.inzone.menu.plist")
+    }
+
+    // Recognize only the LaunchAgent shipped with earlier releases.
+    var legacy: Bool {
+        guard let data = try? Data(contentsOf: legacyURL),
+              let plist = try? PropertyListSerialization.propertyList(from:data, format:nil) as? [String:Any] else { return false }
+        return plist["Label"] as? String == "local.inzone.menu"
+            && plist["ProgramArguments"] as? [String] == ["/Applications/InzoneMenu.app/Contents/MacOS/InzoneMenu"]
+            && plist["RunAtLoad"] as? Bool == true
+    }
+
+    var enabled: Bool { legacy || SMAppService.mainApp.status == .enabled }
+    var needsApproval: Bool { !legacy && SMAppService.mainApp.status == .requiresApproval }
+
+    func setEnabled(_ flag: Bool) throws {
+        if flag {
+            if needsApproval { SMAppService.openSystemSettingsLoginItems() }
+            else if !enabled { try SMAppService.mainApp.register() }
+        } else {
+            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
+            // Leave the running process alone. The old job expires at logout.
+            if legacy { try FileManager.default.trashItem(at:legacyURL, resultingItemURL:nil) }
+        }
+    }
+}
+
+final class SettingsPanel: NSObject {
+    private let window = NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:220),
+                                  styleMask:[.titled,.closable], backing:.buffered, defer:false)
+    private let languageLabel = NSTextField(labelWithString:"")
+    private let picker = NSPopUpButton()
+    private let routing = NSButton(checkboxWithTitle:"",target:nil,action:nil)
+    private let startup = NSButton(checkboxWithTitle:"",target:nil,action:nil)
+    private let hint = NSTextField(wrappingLabelWithString:"")
+    private let login: LoginControl
+    private unowned let owner: MenuApp
+
+    init(_ owner: MenuApp, login: LoginControl = LoginItem()) {
+        self.login = login
+        self.owner = owner
+        super.init()
+        window.isReleasedWhenClosed = false
+        window.center()
+        picker.target = self
+        picker.action = #selector(changeLanguage)
+        routing.target = self
+        routing.action = #selector(changeRouting)
+        startup.target = self
+        startup.action = #selector(changeLogin)
+        hint.font = .systemFont(ofSize:NSFont.smallSystemFontSize)
+        hint.textColor = .secondaryLabelColor
+        let row = NSStackView(views:[languageLabel,picker])
+        row.orientation = .horizontal
+        row.spacing = 16
+        let separator = NSBox()
+        separator.boxType = .separator
+        let stack = NSStackView(views:[row, separator, routing, startup, hint])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 14
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let view = window.contentView!
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo:view.topAnchor,constant:22),
+            stack.leadingAnchor.constraint(equalTo:view.leadingAnchor,constant:24),
+            stack.trailingAnchor.constraint(equalTo:view.trailingAnchor,constant:-24),
+            picker.widthAnchor.constraint(equalToConstant:200),
+            separator.widthAnchor.constraint(equalTo:stack.widthAnchor),
+            hint.widthAnchor.constraint(equalTo:stack.widthAnchor)
+        ])
+        NotificationCenter.default.addObserver(self,selector:#selector(update),name:NSWindow.didBecomeKeyNotification,object:window)
+    }
+    func show() {
+        update()
+        NSApp.activate(ignoringOtherApps:true)
+        window.makeKeyAndOrderFront(nil)
+    }
+    @objc func update() {
+        let t = owner.language.text
+        window.title = "InzoneMenu — " + t("Settings","Налаштування")
+        languageLabel.stringValue = t("Language","Мова")
+        picker.removeAllItems()
+        picker.addItems(withTitles:[t("System Default","Як у macOS"),"English","Українська"])
+        picker.selectItem(at:Language.allCases.firstIndex(of:owner.preference)!)
+        routing.title = t("Automatically switch audio for INZONE","Автоматично перемикати звук для INZONE")
+        routing.state = owner.enabled ? .on : .off
+        startup.title = t("Open at login","Запускати при вході в систему")
+        startup.state = login.enabled ? .on : .off
+        hint.stringValue = login.needsApproval
+            ? t("Allow InzoneMenu in System Settings → Login Items.","Дозвольте InzoneMenu у параметрах macOS → Об’єкти входу.")
+            : t("Changes take effect immediately.","Зміни застосовуються одразу.")
+    }
+    @objc private func changeLanguage() {
+        owner.preference = Language.allCases[picker.indexOfSelectedItem]
+        update()
+    }
+    @objc private func changeRouting() { owner.enabled = routing.state == .on }
+    @objc private func changeLogin() {
+        do { try login.setEnabled(startup.state == .on) }
+        catch { NSAlert(error:error).beginSheetModal(for:window) }
+        update()
+    }
+}

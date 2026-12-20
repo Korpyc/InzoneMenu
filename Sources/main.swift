@@ -5,14 +5,14 @@ struct Headset {
     var charging = false
     var firmware = ""
     var minutes: Int?
-    var issue: String?
+    var issue: ReceiverIssue?
     var present = false
 
     static func read(_ setting: Int? = nil, previous: Headset? = nil, cancellation: Progress? = nil) -> Headset {
         var info = Headset()
         guard cancellation?.isCancelled != true else { return info }
         let fd = sonyOpen()
-        if fd == -2 { info.issue = "Порт приймача недоступний" }
+        if fd == -2 { info.issue = .port }
         guard fd >= 0 else { return info }
         defer { close(fd) }
         info.present = true
@@ -20,7 +20,7 @@ struct Headset {
             guard cancellation?.isCancelled != true else { return [] }
             var bytes = [UInt8](repeating:0,count:256)
             let count = sonyQuery(fd,event,Int32(value),&bytes)
-            if count < 0 { info.issue = "Помилка USB" }
+            if count < 0 { info.issue = .usb }
             return Array(bytes.prefix(max(0,Int(count))))
         }
         let b = query(4)
@@ -34,7 +34,7 @@ struct Headset {
         } else {
             info.firmware = query(3).prefix(3).map(String.init).joined(separator:".")
             info.minutes = query(129).first.map(Int.init)
-            if let setting, setting != info.minutes { info.issue = "Таймер не підтверджено" }
+            if let setting, setting != info.minutes { info.issue = .timer }
         }
         return info
     }
@@ -55,9 +55,19 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var pollTimer: Timer?
     var setting: Int?
     var nextRefresh = Date.distantPast
+    lazy var settings = SettingsPanel(self)
+    var defaults = UserDefaults.standard
+    var preference: Language {
+        get { Language(rawValue:defaults.string(forKey:"language") ?? "") ?? .system }
+        set {
+            defaults.set(newValue.rawValue,forKey:"language")
+            render()
+        }
+    }
+    var language: Language { preference.resolved() }
     var enabled: Bool {
-        get { !UserDefaults.standard.bool(forKey:"manual") }
-        set { UserDefaults.standard.set(!newValue,forKey:"manual") }
+        get { !defaults.bool(forKey:"manual") }
+        set { defaults.set(!newValue,forKey:"manual") }
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         menu.delegate = self
@@ -99,7 +109,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if state == -2 {
             receiverPresent = false
             stopPolling()
-            info.issue = "Не вдалося перевірити USB"
+            info.issue = .discovery
             render()
             return
         }
@@ -113,7 +123,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             router = Router()
             info = Headset()
-            if watcher == nil { info.issue = "USB-сповіщення недоступні. Натисніть Оновити." }
+            if watcher == nil { info.issue = .notifications }
             render()
         }
     }
@@ -166,8 +176,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func render() {
         guard let button = status.button else { return }
+        let t = language.text
         let linked = info.battery != nil
-        let description = linked ? "INZONE підключено" : "INZONE відключено"
+        let description = linked ? t("INZONE connected","INZONE підключено") : t("INZONE disconnected","INZONE відключено")
         button.image = NSImage(systemSymbolName:"headphones", accessibilityDescription:description)
         button.alphaValue = linked ? 1 : 0.45
         let title = NSMutableAttributedString()
@@ -178,7 +189,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                    range:NSRange(location:1, length:level.length-1))
             }
             title.append(level)
-            if info.charging, let bolt = NSImage(systemSymbolName:"bolt.fill", accessibilityDescription:"Заряджаються") {
+            if info.charging, let bolt = NSImage(systemSymbolName:"bolt.fill", accessibilityDescription:t("Charging","Заряджаються")) {
                 let attachment = NSTextAttachment()
                 attachment.image = bolt
                 attachment.bounds = NSRect(x:1, y:-2, width:10, height:13)
@@ -186,8 +197,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         button.attributedTitle = title
-        let charging = info.charging ? " · Заряджаються" : ""
-        button.toolTip = info.issue ?? description + charging + " · " + Audio.name(Audio.current())
+        let charging = info.charging ? " · " + t("Charging","Заряджаються") : ""
+        button.toolTip = info.issue?.message(language) ?? description + charging + " · " + Audio.name(Audio.current())
     }
     @discardableResult func item(_ text:String,_ action:Selector? = nil,_ symbol:String? = nil,in list:NSMenu? = nil) -> NSMenuItem {
         let entry = NSMenuItem(title:text,action:action,keyEquivalent:"")
@@ -197,32 +208,33 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return entry
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
+        let t = language.text
         menu.removeAllItems()
         menu.addItem(.sectionHeader(title:"SONY INZONE  H9 / H7"))
         if let charge = info.battery {
-            item("\(charge)%  ·  " + (info.charging ? "Заряджаються" : "Підключено"),nil,"headphones")
-            item("Прошивка  " + info.firmware)
+            item("\(charge)%  ·  " + (info.charging ? t("Charging","Заряджаються") : t("Connected","Підключено")),nil,"headphones")
+            item(t("Firmware  ","Прошивка  ") + info.firmware)
             let times = NSMenu()
             for n in [0,1,2,5,15,30,60,180] {
-                let opt = item(n == 0 ? "Ніколи" : "\(n) хв",#selector(timerChanged(_:)),nil,in:times)
+                let opt = item(n == 0 ? t("Never","Ніколи") : "\(n) " + t("min","хв"),#selector(timerChanged(_:)),nil,in:times)
                 opt.tag = n
                 opt.state = info.minutes == n ? .on : .off
             }
-            item("Автовимкнення",nil,"timer").submenu = times
+            item(t("Auto Power Off","Автовимкнення"),nil,"timer").submenu = times
         } else {
-            item(info.present ? "Навушники не відповідають" : "Під’єднай приймач у режимі PC",nil,"headphones")
+            item(info.present ? t("Headset not responding","Навушники не відповідають") : t("Connect the receiver in PC mode","Під’єднай приймач у режимі PC"),nil,"headphones")
         }
-        if let message = info.issue { item(message,nil,"exclamationmark.triangle") }
+        if let message = info.issue { item(message.message(language),nil,"exclamationmark.triangle") }
         menu.addItem(.separator())
-        menu.addItem(.sectionHeader(title:"ВИХІД macOS"))
+        menu.addItem(.sectionHeader(title:t("macOS OUTPUT","ВИХІД macOS")))
         let current = Audio.name(Audio.current())
         item(current,nil,current == msi ? "display" : "speaker.wave.2")
-        item("Автоперемикання INZONE",#selector(toggle)).state = enabled ? .on : .off
         menu.addItem(.separator())
-        item("Оновити",#selector(refresh),"arrow.clockwise")
-        item("Завершити InzoneMenu",#selector(quit)).keyEquivalent = "q"
+        item(t("Settings…","Налаштування…"),#selector(showSettings),"gearshape").keyEquivalent = ","
+        item(t("Refresh","Оновити"),#selector(refresh),"arrow.clockwise")
+        item(t("Quit InzoneMenu","Завершити InzoneMenu"),#selector(quit)).keyEquivalent = "q"
     }
-    @objc func toggle() { enabled.toggle() }
+    @objc func showSettings() { settings.show() }
     @objc func timerChanged(_ sender:NSMenuItem) { setting = sender.tag; poll() }
     @objc func quit() { NSApp.terminate(nil) }
 }

@@ -7,13 +7,67 @@ cat >> build/iconcheck/main.swift <<'SWIFT'
 let app = NSApplication.shared
 let menu = MenuApp()
 let button = menu.status.button!
+let suite = "InzoneMenu.tests." + UUID().uuidString
+menu.defaults = UserDefaults(suiteName:suite)!
+defer { menu.defaults.removePersistentDomain(forName:suite) }
+precondition(Language.system.resolved(["uk-UA","en-US"]) == .uk)
+precondition(Language.system.resolved(["de-DE","en-US"]) == .en)
+precondition(Language.system.resolved(["fr"]) == .en)
+final class TestLogin: LoginControl {
+    var enabled = true
+    var needsApproval = false
+    func setEnabled(_ flag: Bool) throws { enabled = flag }
+}
+let loginControl = TestLogin()
+menu.settings = SettingsPanel(menu,login:loginControl)
+menu.settings.update()
+func descendants(_ view:NSView) -> [NSView] {
+    [view] + view.subviews.flatMap(descendants)
+}
+let panel = app.windows.first { $0.title.hasPrefix("InzoneMenu —") }!
+let views = descendants(panel.contentView!)
+let picker = views.compactMap { $0 as? NSPopUpButton }.first!
+let checks = views.compactMap { $0 as? NSButton }.filter { !($0 is NSPopUpButton) }
+for (choice, expected, label, login) in [(2,"Налаштування…","Помилка USB","Запускати при вході в систему"), (1,"Settings…","USB error","Open at login")] {
+    menu.info.issue = .usb
+    picker.selectItem(at:choice)
+    precondition(picker.sendAction(picker.action,to:picker.target))
+    panel.contentView!.layoutSubtreeIfNeeded()
+    menu.menuNeedsUpdate(menu.menu)
+    precondition(menu.menu.item(withTitle:expected) != nil && button.toolTip == label)
+    precondition(checks.contains { $0.title == login })
+    precondition(UserDefaults(suiteName:suite)!.string(forKey:"language") == Language.allCases[choice].rawValue)
+    print(panel.title, picker.title, checks.map { $0.title })
+}
+let startup = checks.first { $0.title == "Open at login" }!
+precondition(startup.state == .on)
+startup.performClick(nil)
+precondition(!loginControl.enabled && startup.state == .off)
+startup.performClick(nil)
+precondition(loginControl.enabled && startup.state == .on)
+precondition(menu.enabled)
+print("Login checkbox, language persistence and localized errors passed")
+let routing = checks.first { $0.title.hasPrefix("Automatically") }!
+routing.performClick(nil)
+precondition(!menu.enabled)
+routing.performClick(nil)
+precondition(menu.enabled)
+menu.info.issue = nil
+let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+let old = LoginItem(home:home)
+try FileManager.default.createDirectory(at:old.legacyURL.deletingLastPathComponent(),withIntermediateDirectories:true)
+defer { try? FileManager.default.removeItem(at:home) }
+try FileManager.default.copyItem(at:URL(fileURLWithPath:"local.inzone.menu.plist"),to:old.legacyURL)
+precondition(old.legacy && old.enabled)
+try "unrelated".write(to:old.legacyURL,atomically:true,encoding:.utf8)
+precondition(!old.legacy)
 for (battery, charging) in [(nil,false),(70,false),(70,true),(10,true),(10,false),(11,false),(0,false),(nil,false)] as [(Int?,Bool)] {
     menu.info.battery = battery
     menu.info.charging = charging
     menu.render()
     menu.menuNeedsUpdate(menu.menu)
     let actions = menu.menu.items.filter { $0.submenu == nil }.compactMap { $0.action }.map(NSStringFromSelector)
-    precondition(Set(actions) == Set(["toggle", "refresh", "quit"]), String(describing:actions))
+    precondition(Set(actions) == Set(["showSettings", "refresh", "quit"]), String(describing:actions))
     let timers = menu.menu.items.compactMap { $0.submenu }.flatMap { $0.items }
     precondition(timers.map { $0.tag } == (battery == nil ? [] : [0,1,2,5,15,30,60,180]))
     let title = button.attributedTitle
@@ -28,5 +82,5 @@ for (battery, charging) in [(nil,false),(70,false),(70,true),(10,true),(10,false
     print(title.string,button.alphaValue,charging)
 }
 SWIFT
-swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift build/iconcheck/main.swift build/receiver.o -framework IOKit -o build/iconcheck/test
+swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift build/iconcheck/main.swift build/receiver.o -framework IOKit -o build/iconcheck/test
 build/iconcheck/test

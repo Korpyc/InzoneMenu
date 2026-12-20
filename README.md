@@ -2,9 +2,9 @@
 
 Check the battery level of your first-generation Sony INZONE H7 or H9 from the macOS menu bar. InzoneMenu can also switch audio to your headset when you turn it on and back to your speakers when you turn it off.
 
-**[Download InzoneMenu 1.1](https://github.com/Korpyc/InzoneMenu/releases/download/v1.1/InzoneMenu-1.1-universal.dmg)** · macOS 14 or later · Apple Silicon and Intel · No Xcode required
+**[Download InzoneMenu 1.2](https://github.com/Korpyc/InzoneMenu/releases/download/v1.2/InzoneMenu-1.2-universal.dmg)** · macOS 14 or later · Apple Silicon and Intel · No Xcode required
 
-The app interface is in Ukrainian. InzoneMenu is an independent project with no affiliation with Sony.
+The menu and settings are available in English and Ukrainian. InzoneMenu is an independent project with no affiliation with Sony.
 
 ## Install
 
@@ -12,7 +12,7 @@ The app interface is in Ukrainian. InzoneMenu is an independent project with no 
 2. Set the switch on your first-generation USB receiver (`054c:0e53`) to **PC** and connect it to your Mac. Quit any other tools that poll the receiver.
 3. Open **InzoneMenu**. Click the headphones icon in the menu bar to see the battery level, charging status, firmware version and auto power-off timer.
 
-The app is ad hoc signed and has no Apple Developer ID signature or notarization. If macOS blocks the first launch because it cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Only open the app if you trust the download. The [release notes](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.1) include the disk image’s SHA-256 checksum.
+The app is ad hoc signed and has no Apple Developer ID signature or notarization. If macOS blocks the first launch because it cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Only open the app if you trust the download. The [release notes](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.2) include the disk image’s SHA-256 checksum.
 
 ## Audio switching
 
@@ -41,21 +41,15 @@ open -R "$(cat build/staged)"
 
 Finder will reveal the locally signed app. Drag it to **Applications** and open it.
 
-## Start at login (optional)
+## Settings
 
-Install the app in `/Applications` and quit it from the menu bar. From the repository root, run these commands once.
+Click the headphones icon and choose **Settings…** (Налаштування…). Changes apply immediately.
 
-```sh
-mkdir -p ~/Library/LaunchAgents
-cp local.inzone.menu.plist ~/Library/LaunchAgents/
-launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/local.inzone.menu.plist
-```
+- **Language** — choose English, Українська or System Default. The default follows the first supported language in your macOS preferences and falls back to English.
+- **Automatically switch audio for INZONE** — turn this off to keep battery monitoring while choosing the output yourself.
+- **Open at login** — start InzoneMenu when you sign in. Install the app in Applications first. If prompted, allow it in System Settings → General → Login Items.
 
-To disable automatic startup, run the following command and move `~/Library/LaunchAgents/local.inzone.menu.plist` to the Trash. To uninstall the app, also move InzoneMenu.app from Applications to the Trash.
-
-```sh
-launchctl bootout "gui/$(id -u)" ~/Library/LaunchAgents/local.inzone.menu.plist
-```
+If you used the LaunchAgent from an earlier release, the checkbox recognizes that setup. Turning it off moves the matching LaunchAgent file to the Trash. Turning it back on uses macOS Login Items. To uninstall, turn off Open at login, quit InzoneMenu and move the app to the Trash.
 
 ## Tests and diagnostics
 
