@@ -1,44 +1,55 @@
 # InzoneMenu
 
-Застосунок для рядка меню macOS. Читає стан INZONE H9/H7 першого покоління через USB-приймач у режимі PC та змінює вихід Core Audio. SwiftBar, Python, SwitchAudioSource і віртуальні аудіопристрої для роботи не потрібні. Формат повідомлень описаний у [документації протоколу INZONE](https://github.com/jpcarranza94/inzone-h9-mac/blob/main/docs/protocol.md).
+Check the battery level of your first-generation Sony INZONE H7 or H9 from the macOS menu bar. InzoneMenu can also switch audio to your headset when you turn it on and back to your speakers when you turn it off.
 
-## Встановлення без Xcode
+**[Download InzoneMenu 1.0](https://github.com/Korpyc/InzoneMenu/releases/download/v1.0/InzoneMenu-1.0-universal.zip)** · macOS 14 or later · Apple Silicon and Intel · No Xcode required
 
-**[Завантажити InzoneMenu 1.0 для macOS 14+](https://github.com/Korpyc/InzoneMenu/releases/download/v1.0/InzoneMenu-1.0-universal.zip)** · Apple Silicon та Intel
+The app interface is in Ukrainian. InzoneMenu is an independent project with no affiliation with Sony.
 
-1. Розпакуйте ZIP і перетягніть InzoneMenu.app у папку «Програми».
-2. Під’єднайте USB-приймач першого покоління (054c:0e53) у режимі PC.
-3. Відкрийте InzoneMenu. Іконка навушників з’явиться в рядку меню.
+## Install
 
-Збірка без Developer ID та нотаризації. Якщо macOS заблокує перший запуск через непідтвердженого розробника, дотримуйтеся [інструкції Apple](https://support.apple.com/en-us/102445). Дозволяйте запуск лише якщо довіряєте файлу. [Опис релізу та SHA-256](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.0).
+1. Unzip the download and drag **InzoneMenu.app** to **Applications**.
+2. Set the switch on your first-generation USB receiver (`054c:0e53`) to **PC** and connect it to your Mac. Quit any other tools that poll the receiver.
+3. Open **InzoneMenu**. Click the headphones icon in the menu bar to see the battery level, charging status, firmware version and auto power-off timer.
 
-Інтерфейс українською. Це незалежний проєкт без афіліації із Sony.
+The app is ad hoc signed and has no Apple Developer ID signature or notarization. If macOS blocks the first launch because it cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Only open the app if you trust the download. The [release notes](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.0) include the ZIP file’s SHA-256 checksum.
 
-**Обмеження.** Автоперемикання налаштоване для конкретних назв виходів у [Route.swift](Sources/Route.swift). Для іншої моделі монітора або локалізованих назв перевірте ці значення перед збіркою. Функції гарнітури працюють без BetterDisplay. Для пунктів гучності MSI потрібен BetterDisplay у /Applications.
+## Audio switching
 
-## Поведінка
+Automatic switching uses the exact output names in [Route.swift](Sources/Route.swift).
 
-- Без USB-приймача таймер вимкнено. IOKit повідомляє про зміни послідовних портів, а програма перевіряє ідентифікатори Sony. Перед сном macOS таймер зупиняється, результати незавершених запитів ігноруються. Після пробудження програма повторно перевіряє наявність приймача.
-- Програма опитує підключену гарнітуру кожні 0,55 секунди, а вимкнену кожні 1,5 секунди. Наявність USB-приймача сама по собі не означає, що гарнітуру ввімкнено.
-- Після відповіді гарнітури програма переводить MAG 341C OLED або MacBook Pro Speakers на INZONE Game. Після двох пропущених відповідей поспіль вона повертає Game на MSI або вбудовані динаміки за відсутності MSI. Втрата радіозв’язку теж може перевести звук на колонки.
-- Bluetooth, Chat та інші виходи залишаються під керуванням macOS. Ручний вибір зберігається до наступної зміни стану гарнітури. Сповіщення перемикаються разом з основним виходом, якщо вони збігалися. Мікрофон не змінюється.
-- У меню є заряд, стан заряджання, прошивка, таймер, перемикач автоматики, поточний вихід і перехід до параметрів звуку. Таймер записується лише за вибором з меню.
-- Клавішами MSI керує BetterDisplay. У Keyboard → Native Audio Key Settings вибрано Current audio device matches a controllable display’s name та Make fine scale default for volume keys. У Configure Steps встановлено 100 / 6 / 1 замість 64 / 4 / 1. Звичайний крок яскравості становить 6%, точний крок гучності 1%. Команди меню MSI також викликають BetterDisplay, щоб зберегти узгоджений рівень DDC.
+- When the headset connects, the app switches from `MAG 341C OLED` or `MacBook Pro Speakers` to `INZONE H9 / INZONE H7 - Game`.
+- After two consecutive missed replies, the app switches from Game back to the MSI monitor, or to MacBook Pro Speakers if the monitor is unavailable. **Losing the wireless connection can send audio to your speakers.**
+- Bluetooth, INZONE Chat and other outputs stay under macOS control. A manual selection lasts until the next headset connection change. Alerts follow the main output if both previously used the same device. The microphone stays unchanged.
 
-## Збірка з вихідного коду
+If your display model or device names differ, you can still use battery monitoring and select your output manually in macOS. To customize automatic switching, edit the output names before building from source.
 
-Для самостійної збірки встановіть Xcode. У Terminal з кореневої папки репозиторію виконайте
+## Monitor volume
+
+Headset features work without BetterDisplay. For MSI volume controls, install BetterDisplay in `/Applications`. The menu uses its command-line interface to keep the displayed level in sync with the monitor’s DDC volume.
+
+For 1% volume steps on the MSI, open **Keyboard → Native Audio Key Settings** in BetterDisplay. Select **Current audio device matches a controllable display’s name** and enable **Make fine scale default for volume keys**. Under **Configure Steps**, set the total, standard and fine values to **100 / 6 / 1**. This shared scale also sets the standard brightness step to 6%.
+
+## Receiver and power management
+
+InzoneMenu uses IOKit to detect the receiver and Core Audio to switch outputs. It requires no virtual audio driver, SwiftBar, Python or SwitchAudioSource. See the [INZONE protocol documentation](https://github.com/jpcarranza94/inzone-h9-mac/blob/main/docs/protocol.md) for the message format.
+
+The app checks for a headset response every 0.55 seconds while connected and every 1.5 seconds while the headset is off. It stops polling when the receiver is unplugged or the Mac goes to sleep, discards pending results and checks for the receiver again on wake. It writes the auto power-off setting only when you choose a value from the menu.
+
+## Build from source
+
+Install Xcode and run these commands from the repository root.
 
 ```sh
 ./build.sh
 open -R "$(cat build/staged)"
 ```
 
-Скопіюйте InzoneMenu.app з Finder у /Applications і відкрийте його. Застосунок з’явиться у рядку меню. Збірка локальна, з ad hoc підписом, без Developer ID та нотаризації. Перед запуском закрийте інші утиліти, які опитують цей USB-приймач.
+Finder will reveal the locally signed app. Drag it to **Applications** and open it.
 
-## Необов’язковий автозапуск
+## Start at login (optional)
 
-Спочатку завершіть InzoneMenu через його меню. Виконайте ці команди один раз після встановлення програми в /Applications.
+Install the app in `/Applications` and quit it from the menu bar. From the repository root, run these commands once.
 
 ```sh
 mkdir -p ~/Library/LaunchAgents
@@ -46,14 +57,14 @@ cp local.inzone.menu.plist ~/Library/LaunchAgents/
 launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/local.inzone.menu.plist
 ```
 
-Для вимкнення автозапуску виконайте команду нижче та перемістіть файл ~/Library/LaunchAgents/local.inzone.menu.plist до Кошика. Саму програму можна видалити з /Applications.
+To disable automatic startup, run the following command and move `~/Library/LaunchAgents/local.inzone.menu.plist` to the Trash. To uninstall the app, also move InzoneMenu.app from Applications to the Trash.
 
 ```sh
 launchctl bootout "gui/$(id -u)" ~/Library/LaunchAgents/local.inzone.menu.plist
 ```
 
-## Перевірка
+## Tests and diagnostics
 
-Запустіть `./Tests/run.sh` у графічній сесії macOS. Тести перевіряють збірку, маршрутизацію, індикатор заряду, зупинку опитування та відновлення після сну. Фізична гарнітура для них не потрібна.
+Run `./Tests/run.sh` in a graphical macOS session. The tests cover the build, routing decisions, battery indicator, polling suspension and wake handling. No headset is required.
 
-Для діагностики з підключеним приймачем закрийте застосунок та виконайте `/Applications/InzoneMenu.app/Contents/MacOS/InzoneMenu --probe`. Команда виводить стан гарнітури й назви аудіопристроїв. Перед публікацією результату перевірте, чи немає в ньому особистих даних.
+To check a physical receiver, quit the app, connect the receiver and run `/Applications/InzoneMenu.app/Contents/MacOS/InzoneMenu --probe`. The output includes headset status and audio device names. Check for personal information before sharing it.
