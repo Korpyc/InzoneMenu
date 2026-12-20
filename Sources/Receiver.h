@@ -1,0 +1,4 @@
+#include <stdint.h>
+int sonyOpen(void);
+int sonyQuery(int fd, uint8_t event, int setting, uint8_t *result);
+int sonyPresent(void);
