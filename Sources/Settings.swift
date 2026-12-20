@@ -39,13 +39,15 @@ struct LoginItem: LoginControl {
 }
 
 final class SettingsPanel: NSObject {
-    private let window = NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:250),
+    private let window = NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:330),
                                   styleMask:[.titled,.closable], backing:.buffered, defer:false)
     private let languageLabel = NSTextField(labelWithString:"")
     private let picker = NSPopUpButton()
     private let routing = NSButton(checkboxWithTitle:"",target:nil,action:nil)
     private let startup = NSButton(checkboxWithTitle:"",target:nil,action:nil)
     private let refreshButton = NSButton(title:"",target:nil,action:nil)
+    private let refreshDescription = NSTextField(wrappingLabelWithString:"")
+    private let details = NSTextField(wrappingLabelWithString:"")
     private let hint = NSTextField(wrappingLabelWithString:"")
     private let login: LoginControl
     private unowned let owner: MenuApp
@@ -68,12 +70,22 @@ final class SettingsPanel: NSObject {
         refreshButton.imagePosition = .imageLeading
         hint.font = .systemFont(ofSize:NSFont.smallSystemFontSize)
         hint.textColor = .secondaryLabelColor
+        refreshDescription.font = hint.font
+        refreshDescription.textColor = .secondaryLabelColor
+        refreshButton.setContentCompressionResistancePriority(.required, for:.horizontal)
+        let refreshRow = NSStackView(views:[refreshButton, refreshDescription])
+        refreshRow.orientation = .horizontal
+        refreshRow.alignment = .centerY
+        refreshRow.spacing = 12
         let row = NSStackView(views:[languageLabel,picker])
         row.orientation = .horizontal
         row.spacing = 16
         let separator = NSBox()
         separator.boxType = .separator
-        let stack = NSStackView(views:[row, separator, routing, startup, hint, refreshButton])
+        let divider = NSBox()
+        divider.boxType = .separator
+        details.font = .systemFont(ofSize:12)
+        let stack = NSStackView(views:[row, separator, routing, startup, hint, divider, details, refreshRow])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 14
@@ -86,17 +98,35 @@ final class SettingsPanel: NSObject {
             stack.trailingAnchor.constraint(equalTo:view.trailingAnchor,constant:-24),
             picker.widthAnchor.constraint(equalToConstant:200),
             separator.widthAnchor.constraint(equalTo:stack.widthAnchor),
+            divider.widthAnchor.constraint(equalTo:stack.widthAnchor),
+            details.widthAnchor.constraint(equalTo:stack.widthAnchor),
+            refreshRow.widthAnchor.constraint(equalTo:stack.widthAnchor),
             hint.widthAnchor.constraint(equalTo:stack.widthAnchor)
         ])
+        NotificationCenter.default.addObserver(self,selector:#selector(closed),name:NSWindow.willCloseNotification,object:window)
         NotificationCenter.default.addObserver(self,selector:#selector(update),name:NSWindow.didBecomeKeyNotification,object:window)
     }
+    @objc private func closed() { owner.visibleSettings = nil }
+    func updateDetails() {
+        let t = owner.language.text
+        let info = owner.info
+        let receiver = info.present ? t("USB receiver connected","USB-приймач підключено") :
+            t("Connect the USB receiver in PC mode","Під’єднайте USB-приймач у режимі PC")
+        var lines = [receiver]
+        if !info.firmware.isEmpty { lines.append(t("Firmware ","Прошивка ") + info.firmware) }
+        if let issue = info.issue { lines.append(issue.message(owner.language)) }
+        let text = lines.joined(separator:"\n")
+        if details.stringValue != text { details.stringValue = text }
+    }
     func show() {
+        owner.visibleSettings = self
         update()
         NSApp.activate(ignoringOtherApps:true)
         window.makeKeyAndOrderFront(nil)
     }
     @objc func update() {
         let t = owner.language.text
+        updateDetails()
         window.title = "InzoneMenu — " + t("Settings","Налаштування")
         languageLabel.stringValue = t("Language","Мова")
         picker.removeAllItems()
@@ -107,7 +137,11 @@ final class SettingsPanel: NSObject {
         startup.title = t("Open at login","Запускати при вході в систему")
         startup.state = login.enabled ? .on : .off
         refreshButton.title = t("Refresh","Оновити")
-        refreshButton.toolTip = t("Check the receiver and refresh headset status","Перевірити приймач і оновити стан навушників")
+        refreshDescription.stringValue = t(
+            "Checks the USB receiver and updates the headset’s connection and battery status.",
+            "Перевіряє USB-приймач і оновлює стан підключення та заряд навушників."
+        )
+        refreshButton.setAccessibilityHelp(refreshDescription.stringValue)
         hint.stringValue = login.needsApproval
             ? t("Allow InzoneMenu in System Settings → Login Items.","Дозвольте InzoneMenu у параметрах macOS → Об’єкти входу.")
             : t("Changes take effect immediately.","Зміни застосовуються одразу.")

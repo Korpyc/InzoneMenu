@@ -46,6 +46,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let worker = DispatchQueue(label:"sony.serial")
     var router = Router()
     var info = Headset()
+    weak var statusView: StatusView?
+    weak var visibleSettings: SettingsPanel?
     var detectReceiver: () -> Int32 = sonyPresent
     var readHeadset: (Int?, Headset?, Progress?) -> Headset = Headset.read
     var watcher: USBWatcher?
@@ -198,7 +200,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         button.attributedTitle = title
         let charging = info.charging ? " · " + t("Charging","Заряджаються") : ""
-        button.toolTip = info.issue?.message(language) ?? description + charging + " · " + Audio.name(Audio.current())
+        let current = Audio.name(Audio.current())
+        button.toolTip = description + charging + " · " + current
+        if let statusView, statusView.window != nil {
+            statusView.update(info, output:current, language:language)
+        }
+        visibleSettings?.updateDetails()
     }
     @discardableResult func item(_ text:String,_ action:Selector? = nil,_ symbol:String? = nil,in list:NSMenu? = nil) -> NSMenuItem {
         let entry = NSMenuItem(title:text,action:action,keyEquivalent:"")
@@ -210,10 +217,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         let t = language.text
         menu.removeAllItems()
-        menu.addItem(.sectionHeader(title:"SONY INZONE  H9 / H7"))
-        if let charge = info.battery {
-            item("\(charge)%  ·  " + (info.charging ? t("Charging","Заряджаються") : t("Connected","Підключено")),nil,"headphones")
-            item(t("Firmware  ","Прошивка  ") + info.firmware)
+        let header = StatusView(info, output:Audio.name(Audio.current()), language:language)
+        statusView = header
+        let summary = NSMenuItem()
+        summary.view = header
+        menu.addItem(summary)
+        menu.addItem(.separator())
+        if info.battery != nil {
             let times = NSMenu()
             for n in [0,1,2,5,15,30,60,180] {
                 let opt = item(n == 0 ? t("Never","Ніколи") : "\(n) " + t("min","хв"),#selector(timerChanged(_:)),nil,in:times)
@@ -221,15 +231,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 opt.state = info.minutes == n ? .on : .off
             }
             item(t("Auto Power Off","Автовимкнення"),nil,"timer").submenu = times
-        } else {
-            item(info.present ? t("Headset not responding","Навушники не відповідають") : t("Connect the receiver in PC mode","Під’єднай приймач у режимі PC"),nil,"headphones")
         }
-        if let message = info.issue { item(message.message(language),nil,"exclamationmark.triangle") }
-        menu.addItem(.separator())
-        menu.addItem(.sectionHeader(title:t("macOS OUTPUT","ВИХІД macOS")))
-        let current = Audio.name(Audio.current())
-        item(current,nil,current == msi ? "display" : "speaker.wave.2")
-        menu.addItem(.separator())
         item(t("Settings…","Налаштування…"),#selector(showSettings),"gearshape").keyEquivalent = ","
         item(t("Quit InzoneMenu","Завершити InzoneMenu"),#selector(quit)).keyEquivalent = "q"
     }

@@ -36,19 +36,33 @@ for (choice, expected, label, login) in [(2,"Налаштування…","По�
     precondition(picker.sendAction(picker.action,to:picker.target))
     panel.contentView!.layoutSubtreeIfNeeded()
     menu.menuNeedsUpdate(menu.menu)
-    precondition(menu.menu.item(withTitle:expected) != nil && button.toolTip == label)
+    precondition(menu.menu.item(withTitle:expected) != nil)
+    precondition(views.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains(label) })
+    precondition(menu.menu.item(withTitle:label) == nil)
     precondition(checks.contains { $0.title == login })
     let refreshTitle = choice == 2 ? "Оновити" : "Refresh"
     precondition(menu.menu.item(withTitle:refreshTitle) == nil)
     let refresh = checks.first { $0.title == refreshTitle }!
     let content = panel.contentView!
     precondition(content.bounds.contains(refresh.convert(refresh.bounds, to:content)))
+    let caption = views.compactMap { $0 as? NSTextField }.first {
+        $0.stringValue.contains(choice == 2 ? "заряд навушників" : "battery status")
+    }!
+    let frame = caption.convert(caption.bounds, to:content)
+    precondition(!caption.isHiddenOrHasHiddenAncestor && !frame.isEmpty && content.bounds.contains(frame))
+    precondition(!frame.intersects(refresh.convert(refresh.bounds, to:content)))
+    let required = caption.cell!.cellSize(forBounds:NSRect(x:0,y:0,width:frame.width,height:1000))
+    precondition(frame.height >= required.height)
+    print(caption.stringValue, frame, required)
     let previous = scans
     refresh.performClick(nil)
     precondition(scans == previous + 1 && menu.info.issue == nil && menu.pollTimer == nil)
     precondition(UserDefaults(suiteName:suite)!.string(forKey:"language") == Language.allCases[choice].rawValue)
     print(panel.title, picker.title, checks.map { $0.title })
 }
+menu.info = Headset(battery:70,firmware:"1.2.80",present:true)
+menu.settings.updateDetails()
+precondition(views.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains("Firmware 1.2.80") })
 let startup = checks.first { $0.title == "Open at login" }!
 precondition(startup.state == .on)
 startup.performClick(nil)
@@ -76,6 +90,15 @@ for (battery, charging) in [(nil,false),(70,false),(70,true),(10,true),(10,false
     menu.info.charging = charging
     menu.render()
     menu.menuNeedsUpdate(menu.menu)
+    let header = menu.menu.items.first!.view as! StatusView
+    let fields = descendants(header).compactMap { $0 as? NSTextField }
+    precondition(fields.contains { $0.stringValue == (battery == nil ? "Disconnected" : "Connected") })
+    precondition(fields.contains { $0.stringValue == "Current audio output" })
+    let images = descendants(header).compactMap { $0 as? NSImageView }
+    precondition(images.allSatisfy { $0.isHidden || $0.image != nil })
+    header.update(menu.info,output:game,language:.uk)
+    precondition(fields.contains { $0.stringValue == "INZONE Game" })
+    precondition(fields.contains { $0.stringValue == (battery == nil ? "Не підключено" : "Підключено") })
     let actions = menu.menu.items.filter { $0.submenu == nil }.compactMap { $0.action }.map(NSStringFromSelector)
     precondition(Set(actions) == Set(["showSettings", "quit"]), String(describing:actions))
     let timers = menu.menu.items.compactMap { $0.submenu }.flatMap { $0.items }
@@ -92,5 +115,5 @@ for (battery, charging) in [(nil,false),(70,false),(70,true),(10,true),(10,false
     print(title.string,button.alphaValue,charging)
 }
 SWIFT
-swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift build/iconcheck/main.swift build/receiver.o -framework IOKit -o build/iconcheck/test
+swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift Sources/StatusView.swift build/iconcheck/main.swift build/receiver.o -framework IOKit -o build/iconcheck/test
 build/iconcheck/test
