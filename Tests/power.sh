@@ -1,0 +1,67 @@
+#!/bin/zsh
+set -eu
+cd "${0:A:h:h}"
+mkdir -p build/power
+sed '/^if CommandLine.arguments/,$d' Sources/main.swift > build/power/main.swift
+cat >> build/power/main.swift <<'SWIFT'
+let app = NSApplication.shared
+let menu = MenuApp()
+let center = NSWorkspace.shared.notificationCenter
+var attached = false
+var checks = 0
+var reads = 0
+func waitFor(_ seconds: Double) {
+    RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    menu.worker.sync {}
+}
+func idle() {
+    precondition(menu.pollTimer == nil && menu.request == nil)
+}
+menu.detectReceiver = { checks += 1; return attached ? 1 : -1 }
+menu.readHeadset = { _,_,_ in
+    reads += 1
+    Thread.sleep(forTimeInterval:0.04)
+    return Headset(issue:"test", present:true)
+}
+menu.applicationDidFinishLaunching(Notification(name:NSApplication.didFinishLaunchingNotification))
+precondition(menu.watcher != nil)
+waitFor(1.7)
+idle()
+precondition(reads == 0)
+print("IOKit registered, real Sony port status:",sonyPresent(), "simulated absent reads:",reads)
+attached = true
+menu.checkReceiver()
+waitFor(0.2)
+precondition(reads == 1 && menu.pollTimer?.isValid == true)
+center.post(name:NSWorkspace.willSleepNotification,object:nil)
+let before = checks
+menu.checkReceiver()
+menu.refresh()
+waitFor(1.7)
+idle()
+precondition(reads == 1 && checks == before)
+print("No reads or discovery during simulated sleep")
+center.post(name:NSWorkspace.didWakeNotification,object:nil)
+waitFor(0.2)
+precondition(reads == 2 && menu.pollTimer?.isValid == true)
+menu.poll()
+let stale = menu.request!
+attached = false
+menu.checkReceiver()
+waitFor(0.2)
+idle()
+precondition(stale.isCancelled && menu.info.issue == nil)
+attached = true
+menu.checkReceiver()
+let pending = menu.request!
+center.post(name:NSWorkspace.willSleepNotification,object:nil)
+waitFor(0.2)
+idle()
+precondition(pending.isCancelled && menu.info.issue == nil)
+attached = false
+center.post(name:NSWorkspace.didWakeNotification,object:nil)
+idle()
+print("Wake, removal, reconnection, stale results and wake without receiver passed")
+SWIFT
+swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift build/power/main.swift build/receiver.o -framework IOKit -o build/power/test
+build/power/test
