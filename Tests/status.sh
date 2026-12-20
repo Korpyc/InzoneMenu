@@ -28,6 +28,8 @@ let panel = app.windows.first { $0.title.hasPrefix("InzoneMenu —") }!
 let views = descendants(panel.contentView!)
 let picker = views.compactMap { $0 as? NSPopUpButton }.first!
 let checks = views.compactMap { $0 as? NSButton }.filter { !($0 is NSPopUpButton) }
+var scans = 0
+menu.detectReceiver = { scans += 1; return -1 }
 for (choice, expected, label, login) in [(2,"Налаштування…","Помилка USB","Запускати при вході в систему"), (1,"Settings…","USB error","Open at login")] {
     menu.info.issue = .usb
     picker.selectItem(at:choice)
@@ -36,6 +38,14 @@ for (choice, expected, label, login) in [(2,"Налаштування…","По�
     menu.menuNeedsUpdate(menu.menu)
     precondition(menu.menu.item(withTitle:expected) != nil && button.toolTip == label)
     precondition(checks.contains { $0.title == login })
+    let refreshTitle = choice == 2 ? "Оновити" : "Refresh"
+    precondition(menu.menu.item(withTitle:refreshTitle) == nil)
+    let refresh = checks.first { $0.title == refreshTitle }!
+    let content = panel.contentView!
+    precondition(content.bounds.contains(refresh.convert(refresh.bounds, to:content)))
+    let previous = scans
+    refresh.performClick(nil)
+    precondition(scans == previous + 1 && menu.info.issue == nil && menu.pollTimer == nil)
     precondition(UserDefaults(suiteName:suite)!.string(forKey:"language") == Language.allCases[choice].rawValue)
     print(panel.title, picker.title, checks.map { $0.title })
 }
@@ -67,7 +77,7 @@ for (battery, charging) in [(nil,false),(70,false),(70,true),(10,true),(10,false
     menu.render()
     menu.menuNeedsUpdate(menu.menu)
     let actions = menu.menu.items.filter { $0.submenu == nil }.compactMap { $0.action }.map(NSStringFromSelector)
-    precondition(Set(actions) == Set(["showSettings", "refresh", "quit"]), String(describing:actions))
+    precondition(Set(actions) == Set(["showSettings", "quit"]), String(describing:actions))
     let timers = menu.menu.items.compactMap { $0.submenu }.flatMap { $0.items }
     precondition(timers.map { $0.tag } == (battery == nil ? [] : [0,1,2,5,15,30,60,180]))
     let title = button.attributedTitle

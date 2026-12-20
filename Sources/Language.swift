@@ -27,7 +27,7 @@ enum ReceiverIssue {
         case .usb: return language.text("USB error", "Помилка USB")
         case .timer: return language.text("Timer setting not confirmed", "Таймер не підтверджено")
         case .discovery: return language.text("Unable to check USB devices", "Не вдалося перевірити USB")
-        case .notifications: return language.text("USB notifications unavailable. Click Refresh.", "USB-сповіщення недоступні. Натисніть «Оновити».")
+        case .notifications: return language.text("USB notifications unavailable. Open Settings and click Refresh.", "USB-сповіщення недоступні. Натисніть «Оновити» в налаштуваннях.")
         }
     }
 }

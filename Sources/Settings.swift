@@ -39,12 +39,13 @@ struct LoginItem: LoginControl {
 }
 
 final class SettingsPanel: NSObject {
-    private let window = NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:220),
+    private let window = NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:250),
                                   styleMask:[.titled,.closable], backing:.buffered, defer:false)
     private let languageLabel = NSTextField(labelWithString:"")
     private let picker = NSPopUpButton()
     private let routing = NSButton(checkboxWithTitle:"",target:nil,action:nil)
     private let startup = NSButton(checkboxWithTitle:"",target:nil,action:nil)
+    private let refreshButton = NSButton(title:"",target:nil,action:nil)
     private let hint = NSTextField(wrappingLabelWithString:"")
     private let login: LoginControl
     private unowned let owner: MenuApp
@@ -61,6 +62,10 @@ final class SettingsPanel: NSObject {
         routing.action = #selector(changeRouting)
         startup.target = self
         startup.action = #selector(changeLogin)
+        refreshButton.target = owner
+        refreshButton.action = #selector(MenuApp.refresh)
+        refreshButton.image = NSImage(systemSymbolName:"arrow.clockwise", accessibilityDescription:nil)
+        refreshButton.imagePosition = .imageLeading
         hint.font = .systemFont(ofSize:NSFont.smallSystemFontSize)
         hint.textColor = .secondaryLabelColor
         let row = NSStackView(views:[languageLabel,picker])
@@ -68,7 +73,7 @@ final class SettingsPanel: NSObject {
         row.spacing = 16
         let separator = NSBox()
         separator.boxType = .separator
-        let stack = NSStackView(views:[row, separator, routing, startup, hint])
+        let stack = NSStackView(views:[row, separator, routing, startup, hint, refreshButton])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 14
@@ -101,6 +106,8 @@ final class SettingsPanel: NSObject {
         routing.state = owner.enabled ? .on : .off
         startup.title = t("Open at login","Запускати при вході в систему")
         startup.state = login.enabled ? .on : .off
+        refreshButton.title = t("Refresh","Оновити")
+        refreshButton.toolTip = t("Check the receiver and refresh headset status","Перевірити приймач і оновити стан навушників")
         hint.stringValue = login.needsApproval
             ? t("Allow InzoneMenu in System Settings → Login Items.","Дозвольте InzoneMenu у параметрах macOS → Об’єкти входу.")
             : t("Changes take effect immediately.","Зміни застосовуються одразу.")

@@ -231,7 +231,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item(current,nil,current == msi ? "display" : "speaker.wave.2")
         menu.addItem(.separator())
         item(t("Settings…","Налаштування…"),#selector(showSettings),"gearshape").keyEquivalent = ","
-        item(t("Refresh","Оновити"),#selector(refresh),"arrow.clockwise")
         item(t("Quit InzoneMenu","Завершити InzoneMenu"),#selector(quit)).keyEquivalent = "q"
     }
     @objc func showSettings() { settings.show() }
