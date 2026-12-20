@@ -41,10 +41,8 @@ struct Headset {
 }
 
 final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    static let betterDisplay = "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay"
     let status = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
     let menu = NSMenu()
-    let volumeWorker = DispatchQueue(label:"msi.volume")
     let worker = DispatchQueue(label:"sony.serial")
     var router = Router()
     var info = Headset()
@@ -220,44 +218,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let current = Audio.name(Audio.current())
         item(current,nil,current == msi ? "display" : "speaker.wave.2")
         item("Автоперемикання INZONE",#selector(toggle)).state = enabled ? .on : .off
-        if current == msi && FileManager.default.isExecutableFile(atPath: Self.betterDisplay) {
-            item("Гучність MSI  −1%",#selector(adjust(_:)),"minus.circle").tag = -1
-            item("Гучність MSI  +1%",#selector(adjust(_:)),"plus.circle").tag = 1
-            item("Вимкнути / увімкнути звук",#selector(adjust(_:)),"speaker.slash").tag = 0
-        }
-        item("Параметри звуку…",#selector(sound),"slider.horizontal.3")
         menu.addItem(.separator())
         item("Оновити",#selector(refresh),"arrow.clockwise")
         item("Завершити InzoneMenu",#selector(quit)).keyEquivalent = "q"
     }
     @objc func toggle() { enabled.toggle() }
     @objc func timerChanged(_ sender:NSMenuItem) { setting = sender.tag; poll() }
-    @objc func sound() { NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.Sound-Settings.extension")!) }
     @objc func quit() { NSApp.terminate(nil) }
-    @objc func adjust(_ sender:NSMenuItem) {
-        let delta = sender.tag
-        volumeWorker.async {
-            func command(_ args:String...) -> String? {
-                let p = Process(), pipe = Pipe()
-                p.executableURL = URL(fileURLWithPath:Self.betterDisplay)
-                p.arguments = args
-                p.standardOutput = pipe
-                do { try p.run() } catch { return nil }
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                p.waitUntilExit()
-                return p.terminationStatus == 0 ? String(decoding:data,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines) : nil
-            }
-            guard Audio.name(Audio.current()) == msi else { return }
-            let selector = "-name=" + msi
-            let value: String
-            if delta == 0 { value = "-mute" }
-            else {
-                guard let level = Double(command("get",selector,"-volume") ?? ""), (0...1).contains(level) else { return }
-                value = "-volume=\(max(0,min(100,Int((level*100).rounded())+delta)))%"
-            }
-            if Audio.name(Audio.current()) == msi { _ = command(delta == 0 ? "toggle" : "set",selector,value) }
-        }
-    }
 }
 
 if CommandLine.arguments.contains("--probe") {
