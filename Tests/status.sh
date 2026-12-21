@@ -111,6 +111,24 @@ try FileManager.default.createDirectory(at:old.legacyURL.deletingLastPathCompone
 defer { try? FileManager.default.removeItem(at:home) }
 try FileManager.default.copyItem(at:URL(fileURLWithPath:"local.inzone.menu.plist"),to:old.legacyURL)
 precondition(old.legacy && old.enabled)
+let originalAgent = try Data(contentsOf:old.legacyURL)
+let inactive = try old.migrate(legacyEnabled:{ _ in false },nativeStatus:{ .notRegistered },register:{ fatalError() })
+precondition(inactive == nil && old.legacy)
+let blocked = try old.migrate(legacyEnabled:{ _ in true },nativeStatus:{ .requiresApproval },register:{ fatalError() })
+precondition(blocked == nil && old.legacy)
+var attempted = false
+let unavailable = try old.migrate(legacyEnabled:{ _ in true },nativeStatus:{ .notFound },register:{ attempted = true })
+precondition(attempted && unavailable == nil && old.legacy)
+var registrations = 0
+let archived = try old.migrate(legacyEnabled:{ _ in true },nativeStatus:{ registrations == 0 ? .notRegistered : .enabled },register:{ registrations += 1 })
+let storedAgent = try Data(contentsOf:archived!)
+precondition(storedAgent == originalAgent && !old.legacy && registrations == 1)
+let repeated = try old.migrate(legacyEnabled:{ _ in true },nativeStatus:{ .notRegistered },register:{ fatalError() })
+precondition(repeated == nil)
+try FileManager.default.createSymbolicLink(at:old.legacyURL,withDestinationURL:archived!)
+precondition(!old.legacy)
+try FileManager.default.removeItem(at:old.legacyURL)
+print("Login migration, disabled agent, approval, backup, symlink and repeated launch passed")
 try "unrelated".write(to:old.legacyURL,atomically:true,encoding:.utf8)
 precondition(!old.legacy)
 for (battery, charging) in [(nil,false),(70,false),(70,true),(10,true),(10,false),(11,false),(0,false),(nil,false)] as [(Int?,Bool)] {

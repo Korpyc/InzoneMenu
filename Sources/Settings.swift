@@ -10,18 +10,59 @@ protocol LoginControl {
 
 struct LoginItem: LoginControl {
     let legacyURL: URL
+    private let backups: URL
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        backups = home.appendingPathComponent("Library/Application Support/InzoneMenu/Backups")
         legacyURL = home.appendingPathComponent("Library/LaunchAgents/local.inzone.menu.plist")
     }
 
     // Recognize only the LaunchAgent shipped with earlier releases.
     var legacy: Bool {
-        guard let data = try? Data(contentsOf: legacyURL),
-              let plist = try? PropertyListSerialization.propertyList(from:data, format:nil) as? [String:Any] else { return false }
-        return plist["Label"] as? String == "local.inzone.menu"
-            && plist["ProgramArguments"] as? [String] == ["/Applications/InzoneMenu.app/Contents/MacOS/InzoneMenu"]
-            && plist["RunAtLoad"] as? Bool == true
+        var metadata = stat()
+        guard lstat(legacyURL.path,&metadata) == 0,
+              metadata.st_mode & S_IFMT == S_IFREG,
+              let data = try? Data(contentsOf:legacyURL),
+              let plist = try? PropertyListSerialization.propertyList(from:data,format:nil) as? NSDictionary else { return false }
+        return plist.isEqual(to:[
+            "Label":"local.inzone.menu",
+            "ProgramArguments":["/Applications/InzoneMenu.app/Contents/MacOS/InzoneMenu"],
+            "RunAtLoad":true,
+            "KeepAlive":["SuccessfulExit":false],
+            "LimitLoadToSessionType":"Aqua"
+        ])
+    }
+
+    // Explicit one-time migration. Never register on normal launches or updates.
+    @discardableResult
+    func migrate(legacyEnabled: (URL) -> Bool = { SMAppService.statusForLegacyPlist(at:$0) == .enabled },
+                 nativeStatus: () -> SMAppService.Status = { SMAppService.mainApp.status },
+                 register: () throws -> Void = { try SMAppService.mainApp.register() }) throws -> URL? {
+        guard legacy, legacyEnabled(legacyURL) else { return nil }
+        switch nativeStatus() {
+        case .notRegistered, .notFound: try register()
+        case .enabled: break
+        case .requiresApproval: return nil
+        @unknown default: return nil
+        }
+        guard nativeStatus() == .enabled, legacy else { return nil }
+        let folder = backups.appendingPathComponent("Login-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        let archive = folder.appendingPathComponent(legacyURL.lastPathComponent)
+        try FileManager.default.moveItem(at:legacyURL,to:archive)
+        return archive
+    }
+
+    var loginStatus: String {
+        let state: String
+        switch SMAppService.mainApp.status {
+        case .enabled: state = "enabled"
+        case .requiresApproval: state = "requiresApproval"
+        case .notRegistered: state = "notRegistered"
+        case .notFound: state = "notFound"
+        @unknown default: state = "unknown"
+        }
+        return "native=\(state) legacy=\(legacy)"
     }
 
     var enabled: Bool { legacy || SMAppService.mainApp.status == .enabled }

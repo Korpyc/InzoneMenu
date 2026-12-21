@@ -542,6 +542,19 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
 if CommandLine.arguments.contains("--probe") {
     print(Headset.read(), Audio.outputs().map(\.name),Audio.name(Audio.current()))
+} else if CommandLine.arguments.contains("--login-status") {
+    print(LoginItem().loginStatus)
+} else if CommandLine.arguments.contains("--migrate-login") {
+    guard Bundle.main.bundleURL.path == "/Applications/InzoneMenu.app" else { exit(2) }
+    let item = LoginItem()
+    do {
+        if let backup = try item.migrate() { print("Backup: " + backup.path) }
+        print(item.loginStatus)
+        if item.legacy || !item.enabled { exit(1) }
+    } catch {
+        print(error.localizedDescription)
+        exit(1)
+    }
 } else {
     let app = NSApplication.shared
     let delegate = MenuApp()
