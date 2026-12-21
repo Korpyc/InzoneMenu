@@ -76,12 +76,13 @@ static uint8_t checksum(const uint8_t *p, int n) {
     return sum;
 }
 
-// MDR GET or timer and Game/Chat SET. Accept only complete matching frames.
-int sonyQuery(int fd, uint8_t event, int setting, uint8_t *result) {
-    int set = setting >= 0;
-    uint8_t request[13] = {1,0,252,8+set,150,195,65,event,1+set,1,0,(uint8_t)setting};
-    request[11+set] = checksum(request+4,7+set);
-    if (tcflush(fd,TCIFLUSH) || write(fd,request,12+set) != 12+set) return -1;
+// MDR GET or SET. Command type is independent of the payload length.
+static int exchange(int fd, uint8_t event, const uint8_t *payload, int count, uint8_t *result) {
+    int set = count > 0;
+    uint8_t request[15] = {1,0,252,8+count,150,195,65,event,1+set,1,0};
+    if (set) memcpy(request+11,payload,count);
+    request[11+count] = checksum(request+4,7+count);
+    if (tcflush(fd,TCIFLUSH) || write(fd,request,12+count) != 12+count) return -1;
     uint8_t buf[258];
     int used = 0;
     for (int i=0;i<12 && used < sizeof buf;i++) {
@@ -104,4 +105,19 @@ int sonyQuery(int fd, uint8_t event, int setting, uint8_t *result) {
         }
     }
     return -1;
+}
+
+int sonyQuery(int fd, uint8_t event, int setting, uint8_t *result) {
+    if (setting >= 0 && event != 34 && event != 129) return -1;
+    uint8_t value = (uint8_t)setting;
+    return exchange(fd,event,&value,setting >= 0 ? 1 : 0,result);
+}
+
+int sonySetVolume(int fd, int level, uint8_t *current) {
+    if (level < 0 || level > 30 || current[0] > 1 || current[1] > 30) return -1;
+    uint8_t payload[] = {current[0], (uint8_t)level, current[2]};
+    uint8_t reply[256];
+    int n = exchange(fd,33,payload,3,reply);
+    if (n == 3) memcpy(current,reply,3);
+    return n;
 }

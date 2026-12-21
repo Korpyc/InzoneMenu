@@ -3,6 +3,8 @@ import AppKit
 final class BalanceSlider: NSSlider {
     var commit: ((Int) -> Void)?
     var trackingMouse = false
+    var lastDrag: Int?
+    var firstPosition: Int?
     private var delayedClick: Timer?
 
     var editing: Bool { trackingMouse || delayedClick != nil }
@@ -21,10 +23,17 @@ final class BalanceSlider: NSSlider {
             return
         }
         let initial = integerValue
+        firstPosition = nil
+        lastDrag = nil
         trackingMouse = true
         super.mouseDown(with:event)
         trackingMouse = false
-        guard isEnabled, integerValue != initial else { return }
+        guard isEnabled else { return }
+        if let lastDrag {
+            if integerValue != lastDrag { commit?(integerValue) }
+            return
+        }
+        guard integerValue != initial else { return }
         // A double click anywhere on the track must not send the first position.
         let value = integerValue
         let timer = Timer(timeInterval:NSEvent.doubleClickInterval,repeats:false) { [weak self] _ in
@@ -92,7 +101,14 @@ final class BalanceView: NSView {
     @objc private func changed() {
         guard slider.isEnabled else { return }
         display(slider.integerValue)
-        if !slider.trackingMouse {
+        if slider.trackingMouse {
+            if slider.firstPosition == nil { slider.firstPosition = slider.integerValue }
+            if NSApp.currentEvent?.type == .leftMouseDragged || slider.firstPosition != slider.integerValue || slider.lastDrag != nil,
+               slider.lastDrag != slider.integerValue {
+                slider.lastDrag = slider.integerValue
+                slider.commit?(slider.integerValue)
+            }
+        } else {
             slider.cancelClick()
             slider.commit?(slider.integerValue)
         }

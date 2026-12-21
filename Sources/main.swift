@@ -10,10 +10,22 @@ struct Headset {
     var firmware = ""
     var minutes: Int?
     var balance: Int?
+    var volume: Int?
+    var muted = false
+    var volumeByte: UInt8?
+    var volumeTime: TimeInterval = 0
+
+    mutating func receiveVolume(_ bytes: [UInt8]) {
+        guard bytes.count == 3, bytes[0] <= 1, bytes[1] <= 30 else { return }
+        volume = Int(bytes[1])
+        muted = bytes[0] == 1
+        volumeByte = bytes[2]
+        volumeTime = ProcessInfo.processInfo.systemUptime
+    }
     var issue: ReceiverIssue?
     var present = false
 
-    static func read(_ setting: Int? = nil, previous: Headset? = nil, cancellation: Progress? = nil, balance: BalanceRequest = .skip) -> Headset {
+    static func read(_ setting: Int? = nil, previous: Headset? = nil, cancellation: Progress? = nil, balance: BalanceRequest = .skip, volume: VolumeRequest? = nil) -> Headset {
         var info = Headset()
         guard cancellation?.isCancelled != true else { return info }
         let fd = sonyOpen()
@@ -28,14 +40,39 @@ struct Headset {
             if count < 0 { info.issue = .usb }
             return Array(bytes.prefix(max(0,Int(count))))
         }
+        // User commands have priority over periodic status reads. The receiver
+        // returns the resulting value in the SET acknowledgement.
+        if let volume {
+            var bytes: [UInt8]
+            if let previous, let n = previous.volume, let extra = previous.volumeByte,
+               ProcessInfo.processInfo.systemUptime - previous.volumeTime < 1.5 {
+                bytes = [previous.muted ? 1 : 0, UInt8(n), extra]
+            } else {
+                bytes = query(33)
+            }
+            guard bytes.count == 3, bytes[0] <= 1, bytes[1] <= 30,
+                  cancellation?.isCancelled != true else { return info }
+            let goal = volume.target(level:Int(bytes[1]),muted:bytes[0] == 1)
+            guard (0...30).contains(goal.level) else { return info }
+            bytes[0] = goal.muted ? 1 : 0
+            if sonySetVolume(fd,Int32(goal.level),&bytes) != 3 {
+                bytes = query(33)
+            }
+            info.receiveVolume(bytes)
+            return info
+        }
+        if case let .set(value) = balance, (0...100).contains(value) {
+            var mix = query(34,value)
+            if mix.count != 1 { mix = query(34) }
+            if mix.count == 1, mix[0] <= 100 { info.balance = Int(mix[0]) }
+            return info
+        }
         let b = query(4)
         guard b.count >= 2, b[1] <= 100 else { return info }
         info.battery = Int(b[1])
         info.charging = b[0] == 1
-        if balance != .skip {
-            if case let .set(value) = balance, (0...100).contains(value) {
-                _ = query(34,value)
-            }
+        if balance != .skip || previous?.battery == nil {
+            info.receiveVolume(query(33))
             let mix = query(34)
             if mix.count == 1, mix[0] <= 100 { info.balance = Int(mix[0]) }
         }
@@ -58,13 +95,51 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let worker = DispatchQueue(label:"sony.serial")
     var router = Router()
     var info = Headset()
+    weak var volumeView: VolumeView?
+    var pendingVolume: VolumeRequest?
+    let volumeKeys = VolumeKeys()
+    private let volumeDisplay = SystemVolumeDisplay()
+    private var activeVolume: VolumeRequest?
+    private var readingStatus = false
+
+    private func previewKeys() {
+        guard var level = info.volume, Bundle.main.bundleIdentifier == "local.inzone.menu" else { return }
+        var muted = info.muted
+        for step in [activeVolume,pendingVolume].compactMap({ $0 }) {
+            (level,muted) = step.target(level:level,muted:muted)
+        }
+        volumeDisplay.show(level,muted:muted,confirmation:activeVolume == nil && pendingVolume == nil)
+    }
+    var keysEnabled: Bool {
+        get { !defaults.bool(forKey:"disableVolumeKeys") }
+        set { defaults.set(!newValue,forKey:"disableVolumeKeys"); configureKeys() }
+    }
+    func configureKeys() {
+        guard Bundle.main.bundleIdentifier == "local.inzone.menu" else { return }
+        guard keysEnabled else { volumeKeys.stop(); return }
+        volumeKeys.handle = { [weak self] key, down in
+            guard let self, !self.sleeping, self.receiverPresent, self.info.battery != nil else { return false }
+            return self.handleVolumeKey(key,down:down,output:Audio.name(Audio.current()))
+        }
+        volumeKeys.start()
+    }
+    func handleVolumeKey(_ key: Int, down: Bool, output: String) -> Bool {
+        guard keysEnabled, !sleeping, receiverPresent, info.battery != nil,
+              output == game || output == chat, [0,1,7].contains(key) else { return false }
+        if down {
+            pendingVolume = (pendingVolume ?? .keys(delta:0,toggle:false)).adding(key)
+            previewKeys()
+            poll()
+        }
+        return true
+    }
     weak var balanceView: BalanceView?
     var menuOpen = false
     var pendingBalance: Int?
     weak var statusView: StatusView?
     weak var visibleSettings: SettingsPanel?
     var detectReceiver: () -> Int32 = sonyPresent
-    var readHeadset: (Int?, Headset?, Progress?, BalanceRequest) -> Headset = Headset.read
+    var readHeadset: (Int?, Headset?, Progress?, BalanceRequest, VolumeRequest?) -> Headset = Headset.read
     var watcher: USBWatcher?
     var sleeping = false
     var receiverPresent = false
@@ -99,6 +174,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         updates.changed = { [weak self] in self?.visibleSettings?.updateVersion() }
         updates.schedule()
+        configureKeys()
         menu.delegate = self
         status.menu = menu
         status.button?.imagePosition = .imageLeading
@@ -113,7 +189,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pollTimer = nil
         request?.cancel()
         request = nil
+        readingStatus = false
+        activeVolume = nil
+        volumeDisplay.reset()
         pendingBalance = nil
+        pendingVolume = nil
         setting = nil
     }
     @objc func willSleep() {
@@ -122,6 +202,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func wake() {
         sleeping = false
+        configureKeys()
         refresh()
     }
     @objc func refresh() {
@@ -158,29 +239,64 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     func poll() {
-        guard !sleeping, receiverPresent, request == nil else { return }
+        guard !sleeping, receiverPresent else { return }
+        let control = pendingVolume != nil || pendingBalance != nil
+        if control && readingStatus {
+            // Finish only the packet already on the wire.
+            request?.cancel()
+            request = nil
+        }
+        guard request == nil else { return }
         pollTimer?.invalidate()
         pollTimer = nil
         let token = Progress(totalUnitCount:1)
         request = token
         let started = ProcessInfo.processInfo.systemUptime
-        let mix: BalanceRequest = pendingBalance.map(BalanceRequest.set) ?? (menuOpen ? .read : .skip)
-        pendingBalance = nil
-        let requested = setting
-        setting = nil
-        let cached = Date() < nextRefresh ? info : nil
+        let volume = pendingVolume
+        activeVolume = volume
+        pendingVolume = nil
+        let mix: BalanceRequest
+        if volume == nil, let value = pendingBalance {
+            mix = .set(value)
+            pendingBalance = nil
+        } else { mix = menuOpen && !control ? .read : .skip }
+        let requested = control ? nil : setting
+        if !control { setting = nil }
+        readingStatus = !control && requested == nil
+        let cached = control || Date() < nextRefresh ? info : nil
         worker.async { [readHeadset] in
-            let result = readHeadset(requested,cached,token,mix)
-            DispatchQueue.main.async {
+            let result = readHeadset(requested,cached,token,mix,volume)
+            // Keep USB completions moving during AppKit's nested slider tracking loop.
+            CFRunLoopPerformBlock(CFRunLoopGetMain(),CFRunLoopMode.commonModes.rawValue) {
                 guard self.request === token, !token.isCancelled else { return }
                 self.request = nil
-                if !result.present && result.issue == nil {
-                    self.checkReceiver()
-                    if !self.receiverPresent { return }
+                self.readingStatus = false
+                self.activeVolume = nil
+                if control {
+                    if volume != nil {
+                        if let level = result.volume {
+                            self.info.volume = level
+                            self.info.muted = result.muted
+                            self.info.volumeByte = result.volumeByte
+                            self.info.volumeTime = result.volumeTime
+                            if case .keys = volume { self.previewKeys() }
+                        } else {
+                            self.info.volumeTime = 0
+                            self.pendingVolume = nil
+                            self.volumeDisplay.reset()
+                        }
+                    } else if let balance = result.balance { self.info.balance = balance }
+                    self.render()
+                } else {
+                    if !result.present && result.issue == nil {
+                        self.checkReceiver()
+                        if !self.receiverPresent { return }
+                    }
+                    if cached == nil && result.battery != nil { self.nextRefresh = Date().addingTimeInterval(60) }
+                    self.apply(result)
                 }
-                if cached == nil && result.battery != nil { self.nextRefresh = Date().addingTimeInterval(60) }
-                self.apply(result)
-                if self.setting != nil || self.pendingBalance != nil || (self.menuOpen && mix == .skip && result.battery != nil) { self.poll(); return }
+                if self.setting != nil || self.pendingBalance != nil || self.pendingVolume != nil ||
+                    (!control && self.menuOpen && mix == .skip && result.battery != nil) { self.poll(); return }
                 // Measure from request start so a 450 ms timeout counts toward the interval.
                 let elapsed = ProcessInfo.processInfo.systemUptime - started
                 let delay = max(0.05, self.router.pollInterval - elapsed)
@@ -189,6 +305,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.pollTimer = timer
                 RunLoop.main.add(timer, forMode:.common)
             }
+            CFRunLoopWakeUp(CFRunLoopGetMain())
         }
     }
     func apply(_ snapshot: Headset) {
@@ -200,7 +317,17 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                           available:outputList, change:Audio.change)
             if router.previous != saved { defaults.set(router.previous,forKey:"previousOutputUID") }
         }
-        if live || router.linked != true || snapshot.issue != nil { info = snapshot }
+        if live {
+            var next = snapshot
+            if next.volume == nil {
+                next.volume = info.volume
+                next.muted = info.muted
+                next.volumeTime = info.volumeTime
+                next.volumeByte = info.volumeByte
+            }
+            if next.balance == nil { next.balance = info.balance }
+            info = next
+        } else if router.linked != true || snapshot.issue != nil { info = snapshot }
         render()
     }
     func render() {
@@ -232,6 +359,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let statusView, statusView.window != nil {
             statusView.update(info, output:current, language:language)
         }
+        if menuOpen, let volumeView {
+            volumeView.isHidden = !linked
+            if pendingVolume == nil { volumeView.update(linked ? info.volume : nil, muted:info.muted) }
+        }
         if menuOpen, let balanceView {
             balanceView.isHidden = !linked
             if pendingBalance == nil { balanceView.update(linked ? info.balance : nil) }
@@ -252,6 +383,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuDidClose(_ menu: NSMenu) {
         menuOpen = false
     }
+    func changeVolume(_ value: Int) {
+        guard !sleeping, receiverPresent, info.battery != nil, info.volume != nil,
+              (0...30).contains(value) else { return }
+        pendingVolume = .set(value)
+        poll()
+    }
     func changeBalance(_ value: Int) {
         guard !sleeping, receiverPresent, info.battery != nil,
               (0...100).contains(value), value % 10 == 0 else { return }
@@ -268,6 +405,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(summary)
         menu.addItem(.separator())
         if info.battery != nil {
+            let volume = VolumeView(language:language)
+            volumeView = volume
+            volume.update(info.volume,muted:info.muted)
+            volume.onChange = { [weak self] in self?.changeVolume($0) }
+            let volumeItem = NSMenuItem()
+            volumeItem.view = volume
+            menu.addItem(volumeItem)
             let balance = BalanceView(language:language)
             balanceView = balance
             balance.update(pendingBalance ?? info.balance)

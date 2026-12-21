@@ -118,6 +118,8 @@ for (battery, charging) in [(nil,false),(70,false),(70,true),(10,true),(10,false
     menu.info.charging = charging
     menu.render()
     menu.menuNeedsUpdate(menu.menu)
+    let volumes = menu.menu.items.compactMap { $0.view as? VolumeView }
+    precondition(volumes.count == (battery == nil ? 0 : 1))
     let mixes = menu.menu.items.compactMap { $0.view as? BalanceView }
     precondition(mixes.count == (battery == nil ? 0 : 1))
     let header = menu.menu.items.first!.view as! StatusView
@@ -147,12 +149,15 @@ for (battery, charging) in [(nil,false),(70,false),(70,true),(10,true),(10,false
 menu.enabled = false
 menu.receiverPresent = true
 menu.info = Headset(battery:70,present:true)
+var level = 27
+var writes = [Int]()
 var position = 40
 var ops = [BalanceRequest]()
-menu.readHeadset = { _,_,_,mix in
+menu.readHeadset = { _,_,_,mix,volume in
     ops.append(mix)
+    if let volume { level = volume.target(level:level,muted:false).level; writes.append(level) }
     if case let .set(n) = mix { position = n }
-    return Headset(battery:70,balance:mix == .skip ? nil : position,present:true)
+    return Headset(battery:70,balance:mix == .skip ? nil : position,volume:mix == .skip && volume == nil ? nil : level,present:true)
 }
 func settle() {
     menu.worker.sync {}
@@ -161,12 +166,18 @@ func settle() {
 menu.menuNeedsUpdate(menu.menu)
 menu.menuWillOpen(menu.menu)
 settle()
+let volumeView = menu.volumeView!
+let volumeSlider = volumeView.slider
+precondition(volumeSlider.integerValue == 27 && writes.isEmpty)
+precondition(descendants(volumeView).compactMap { $0 as? NSTextField }.contains { $0.stringValue == "90%" })
+level = 26
 let view = menu.balanceView!
 let slider = view.slider
 precondition(ops == [.read] && slider.isEnabled && slider.integerValue == 40)
 position = 60
 menu.poll()
 settle()
+precondition(volumeSlider.integerValue == 26 && writes.isEmpty)
 precondition(slider.integerValue == 60 && ops == [.read,.read])
 slider.integerValue = 30
 precondition(slider.sendAction(slider.action,to:slider.target))
@@ -180,13 +191,76 @@ precondition(descendants(view).compactMap { $0 as? NSTextField }.contains { $0.s
 view.update(nil)
 slider.mouseDown(with:double)
 precondition(!slider.isEnabled && ops.count == 4)
+menu.changeVolume(-1)
+menu.changeVolume(31)
+precondition(menu.request == nil && writes.isEmpty)
+volumeSlider.doubleValue = 15.2
+precondition(volumeSlider.sendAction(volumeSlider.action,to:volumeSlider.target))
+settle()
+precondition(writes == [15] && position == 50 && volumeSlider.integerValue == 15)
+volumeView.update(nil)
+precondition(!volumeSlider.isEnabled)
+volumeView.update(31)
+precondition(!volumeSlider.isEnabled)
+volumeView.update(0)
+precondition(volumeSlider.isEnabled && volumeSlider.integerValue == 0)
+volumeView.update(30)
+precondition(volumeSlider.integerValue == 30 && writes == [15])
+print("Volume visibility, read-only refresh, step rounding, bounds and independent balance passed")
 menu.menuDidClose(menu.menu)
 menu.poll()
 settle()
-precondition(ops == [.read,.read,.set(30),.set(50),.skip])
+precondition(ops == [.read,.read,.set(30),.set(50),.skip,.skip])
+menu.menuNeedsUpdate(menu.menu)
+precondition(menu.volumeView?.slider.integerValue == 15 && menu.balanceView?.slider.integerValue == 50)
+precondition(!menu.handleVolumeKey(1,down:true,output:"Monitor"))
+precondition(!menu.handleVolumeKey(16,down:true,output:game))
+precondition(menu.handleVolumeKey(1,down:false,output:game))
+precondition(writes == [15])
+let nativeLevel = VolumeIndicator(13,muted:false)
+precondition(nativeLevel.level == 13 && nativeLevel.icon == 3)
+precondition(VolumeIndicator(13,muted:true) == VolumeIndicator(0,muted:false))
+precondition(VolumeIndicator(30,muted:false).level == 30)
+print("System volume indicator level, mute and range passed")
+var press = VolumePress()
+precondition(press.accept(key:1,down:true,repeating:false,time:0))
+precondition(!press.accept(key:1,down:true,repeating:true,time:0.1))
+precondition(press.accept(key:1,down:true,repeating:true,time:0.3))
+precondition(!press.accept(key:1,down:true,repeating:true,time:0.31))
+precondition(press.accept(key:7,down:true,repeating:false,time:0))
+precondition(!press.accept(key:7,down:true,repeating:true,time:0.5))
+precondition(!press.accept(key:1,down:false,repeating:false,time:6))
+precondition(press.accept(key:1,down:true,repeating:false,time:6.1))
+precondition(!press.accept(key:1,down:true,repeating:false,time:6.11))
+level = 10
+precondition(menu.handleVolumeKey(1,down:true,output:game))
+settle()
+precondition(level == 9)
+precondition(menu.handleVolumeKey(0,down:true,output:chat))
+settle()
+precondition(level == 10)
+precondition(VolumeRequest.keys(delta:0,toggle:true).target(level:12,muted:false).muted)
+menu.poll()
+let interrupted = menu.request!
+let baseline = writes.count
+for _ in 0..<6 { precondition(menu.handleVolumeKey(1,down:true,output:game)) }
+precondition(interrupted.isCancelled)
+settle()
+settle()
+precondition(level == 4 && writes.count == baseline + 2)
+precondition(menu.info.battery == 70 && menu.info.balance == 50)
+var ack = Headset()
+ack.receiveVolume([0,11,255])
+precondition(ack.volume == 11 && ack.volumeByte == 255)
+ack.receiveVolume([0,31,255])
+precondition(ack.volume == 11)
+print("Repeat timing, interrupted background polling, six steps in two writes and volume ACK passed")
+menu.keysEnabled = false
+precondition(!menu.handleVolumeKey(1,down:true,output:game))
 menu.stopPolling()
+print("Cached controls, volume key routing and relative hardware steps passed")
 print("Game/Chat menu visibility, read-only sync, slider, double click, missing values and closed-menu idle passed")
 
 SWIFT
-swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift Sources/StatusView.swift Sources/BalanceView.swift Sources/Updates.swift build/iconcheck/main.swift build/receiver.o -framework IOKit -o build/iconcheck/test
+swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift Sources/StatusView.swift Sources/BalanceView.swift Sources/VolumeView.swift Sources/VolumeKeys.swift Sources/Updates.swift build/iconcheck/main.swift build/receiver.o -framework IOKit -o build/iconcheck/test
 build/iconcheck/test

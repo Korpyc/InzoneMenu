@@ -40,7 +40,7 @@ struct LoginItem: LoginControl {
 }
 
 final class SettingsPanel: NSObject {
-    private let window = NSWindow(contentRect:NSRect(x:0,y:0,width:450,height:524),
+    private let window = NSWindow(contentRect:NSRect(x:0,y:0,width:450,height:566),
                                   styleMask:[.titled,.closable], backing:.buffered, defer:false)
     private let languageLabel = NSTextField(labelWithString:"")
     private let picker = NSPopUpButton()
@@ -53,6 +53,9 @@ final class SettingsPanel: NSObject {
     private let versionButton = NSButton(title:"",target:nil,action:nil)
     private let versionLabel = NSTextField(wrappingLabelWithString:"")
     private var selectedAction: (() -> Void)?
+    private let keys = NSButton(checkboxWithTitle:"",target:nil,action:nil)
+    private var permissionTimer: Timer?
+    private let keyAccess = NSButton(title:"",target:nil,action:nil)
     private let startup = NSButton(checkboxWithTitle:"",target:nil,action:nil)
     private let refreshButton = NSButton(title:"",target:nil,action:nil)
     private let refreshDescription = NSTextField(wrappingLabelWithString:"")
@@ -96,6 +99,12 @@ final class SettingsPanel: NSObject {
         versionRow.spacing = 12
         let line = NSBox()
         line.boxType = .separator
+        keys.target = self
+        keys.action = #selector(changeKeys)
+        keyAccess.target = self
+        keyAccess.action = #selector(requestAccess)
+        let keyRow = NSStackView(views:[keys,keyAccess])
+        keyRow.spacing = 8
         startup.target = self
         startup.action = #selector(changeLogin)
         refreshButton.target = owner
@@ -119,7 +128,7 @@ final class SettingsPanel: NSObject {
         let divider = NSBox()
         divider.boxType = .separator
         details.font = .systemFont(ofSize:12)
-        let stack = NSStackView(views:[row, separator, routing, outputRow, returnHint, startup, hint, divider, details, refreshRow, line, automatic, versionRow])
+        let stack = NSStackView(views:[row, separator, routing, outputRow, returnHint, keyRow, startup, hint, divider, details, refreshRow, line, automatic, versionRow])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 14
@@ -257,6 +266,13 @@ final class SettingsPanel: NSObject {
         routing.title = t("Automatically switch audio for INZONE","Автоматично перемикати звук для INZONE")
         routing.state = owner.enabled ? .on : .off
         updateOutputs()
+        owner.configureKeys()
+        keys.title = t("Use volume keys for INZONE","Клавіші гучності для INZONE")
+        keys.state = owner.keysEnabled ? .on : .off
+        keys.toolTip = t("Only when Game or Chat is the active output.","Лише коли активний вихід Game або Chat.")
+        keyAccess.title = t("Accessibility…","Доступ…")
+        keyAccess.toolTip = t("Open System Settings and allow InzoneMenu in Accessibility.","Відкрийте Системні параметри й дозвольте InzoneMenu в розділі «Універсальний доступ».")
+        keyAccess.isHidden = !owner.keysEnabled || owner.volumeKeys.active
         startup.title = t("Open at login","Запускати при вході в систему")
         startup.state = login.enabled ? .on : .off
         refreshButton.title = t("Refresh","Оновити")
@@ -268,6 +284,30 @@ final class SettingsPanel: NSObject {
         hint.stringValue = login.needsApproval
             ? t("Allow InzoneMenu in System Settings → Login Items.","Дозвольте InzoneMenu у параметрах macOS → Об’єкти входу.")
             : t("Changes take effect immediately.","Зміни застосовуються одразу.")
+    }
+    @objc private func changeKeys() {
+        owner.keysEnabled = keys.state == .on
+        update()
+    }
+    @objc private func requestAccess() {
+        let url = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+        if !NSWorkspace.shared.open(url) {
+            let alert = NSAlert()
+            alert.messageText = owner.language.text("Open System Settings → Privacy & Security → Accessibility and add InzoneMenu.",
+                "Відкрийте Системні параметри → Приватність і безпека → Універсальний доступ і додайте InzoneMenu.")
+            alert.beginSheetModal(for:window)
+        }
+        permissionTimer?.invalidate()
+        let deadline = Date().addingTimeInterval(180)
+        permissionTimer = Timer.scheduledTimer(withTimeInterval:1,repeats:true) { [weak self] timer in
+            guard let self, self.owner.keysEnabled, Date() < deadline else { timer.invalidate(); return }
+            guard AXIsProcessTrusted() else { return }
+            self.owner.configureKeys()
+            if self.owner.volumeKeys.active {
+                timer.invalidate()
+                self.keyAccess.isHidden = true
+            }
+        }
     }
     @objc private func changeLanguage() {
         owner.preference = Language.allCases[picker.indexOfSelectedItem]

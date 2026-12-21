@@ -2,7 +2,7 @@
 
 Check the battery level of your first-generation Sony INZONE H7 or H9 from the macOS menu bar. InzoneMenu can also switch audio to your headset when you turn it on and back to your preferred output when you turn it off.
 
-**[Download InzoneMenu 1.5](https://github.com/Korpyc/InzoneMenu/releases/download/v1.5/InzoneMenu-1.5-universal.dmg)** · macOS 14 or later · Apple Silicon and Intel · No Xcode required
+**[Download InzoneMenu 1.6](https://github.com/Korpyc/InzoneMenu/releases/download/v1.6/InzoneMenu-1.6-universal.dmg)** · macOS 14 or later · Apple Silicon and Intel · No Xcode required
 
 The menu and settings are available in English and Ukrainian. InzoneMenu is an independent project with no affiliation with Sony.
 
@@ -12,7 +12,7 @@ The menu and settings are available in English and Ukrainian. InzoneMenu is an i
 2. Set the switch on your first-generation USB receiver (`054c:0e53`) to **PC** and connect it to your Mac. Quit any other tools that poll the receiver.
 3. Open **InzoneMenu**. Click the headphones icon in the menu bar to check the connection, battery level, active output and auto power-off timer. Open **Settings…** for firmware and receiver details.
 
-The app is ad hoc signed and has no Apple Developer ID signature or notarization. If macOS blocks the first launch because it cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Only open the app if you trust the download. The [release notes](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.5) include the disk image’s SHA-256 checksum.
+The app has no Apple Developer ID signature or notarization. Starting with 1.6, releases use a persistent self-signed certificate. If macOS blocks the first launch because it cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Only open the app if you trust the download. The [release notes](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.6) include the disk image’s SHA-256 checksum.
 
 ## Audio switching
 
@@ -25,6 +25,12 @@ In **Settings → Return audio to**, choose what happens when the headset stops 
 InzoneMenu identifies return devices by their Core Audio UID. It can switch from an external display, USB interface, Bluetooth headphones or built-in audio to INZONE Game. It leaves INZONE Chat alone. A manual switch away from Game takes precedence when the headset turns off. If the receiver itself is unplugged, macOS handles the output change.
 
 After two missed replies, **audio can play through your speakers**, even during a wireless dropout. If no suitable device is available, InzoneMenu leaves the output unchanged. Alerts follow the main output if both previously used the same device. The microphone stays unchanged.
+
+## Headset volume
+
+With the headset connected, drag **Headset volume** above the Game/Chat slider. Dragging either slider applies changes directly to the headset. The menu displays the last levels from the current connection immediately and refreshes them over USB. The percentage reflects the hardware scale from 0 to 30. The menu reads the level back from the USB receiver and leaves macOS volume, mute and Game/Chat balance unchanged.
+
+**Use volume keys for INZONE** routes volume up, down and mute to the headset only while it is connected and INZONE Game or Chat is the active output. InzoneMenu asks macOS to display its classic volume indicator and corrects the bar if the receiver reports a different level. The percentage remains in the menu. This uses the private OSDUIHelper service, which may change or be unavailable on some macOS versions. The system Sound settings still show the capabilities of the physical USB device. Hold a volume key to repeat. Rapid changes are combined while a USB command is in flight. If Settings shows **Accessibility…**, grant InzoneMenu Accessibility access in macOS, then reopen Settings. Disable the checkbox to return the keys to macOS. The app listens for system media events only.
 
 ## Game and chat balance
 
@@ -47,6 +53,12 @@ open -R "$(cat build/staged)"
 
 Finder will reveal the locally signed app. Drag it to **Applications** and open it.
 
+### Keeping Accessibility permissions across builds
+
+On the signing Mac, `~/Library/Application Support/InzoneMenu/signing.sha1` contains the 40-character fingerprint of the code signing certificate in the login keychain. This file contains no private key. The build verifies the bundle ID and certificate on every architecture. A configured identity must be available or the build fails. Fresh development checkouts without a signing profile use ad hoc signing.
+
+Keep the **same certificate and private key** for future builds. Back them up securely outside the repository. Switching from ad hoc signing may require removing the old InzoneMenu entry and adding the installed app once in System Settings → Privacy & Security → Accessibility. Users do not need to install or trust the certificate.
+
 ## Settings
 
 Click the headphones icon and choose **Settings…** (Налаштування…). Changes apply immediately.
@@ -67,14 +79,14 @@ To check a physical receiver, quit the app, connect the receiver and run `/Appli
 
 ## Updates
 
-Starting with 1.4, InzoneMenu checks GitHub Releases once a day for a newer stable version. Only release metadata is requested during a check. Disable daily checks or check manually in Settings. In 1.5, choose **Update to … and Restart** in the menu or Settings to download, verify, install and restart in one click. Version 1.4 still requires separate download and installation clicks. If installation fails, open the release page and install the DMG manually.
+Starting with 1.4, InzoneMenu checks GitHub Releases once a day for a newer stable version. Only release metadata is requested during a check. Disable daily checks or check manually in Settings. In 1.5 or later, choose **Update to … and Restart** in the menu or Settings to download, verify, install and restart in one click. Version 1.4 still requires separate download and installation clicks. If installation fails, open the release page and install the DMG manually.
 
 ### Publishing a signed update
 
-Use a stable tag such as `v1.5` and name the universal disk image `InzoneMenu-1.5-universal.dmg`. Match the app’s short version to the tag without the leading v. Sign the final DMG with the project’s Ed25519 key using the [Sparkle signing tools](https://sparkle-project.org/documentation/publishing/). Run this on the release Mac with the existing key in the login Keychain.
+Run `./build.sh --universal` on the signing Mac and package the already signed app at the path in `build/staged`. Do not sign the app again with an ad hoc identity. Use a stable tag such as `v1.6` and name the universal disk image `InzoneMenu-1.6-universal.dmg`. Match the app’s short version to the tag without the leading v. Sign the final DMG with the project’s Ed25519 key using the [Sparkle signing tools](https://sparkle-project.org/documentation/publishing/). Run this on the release Mac with the existing key in the login Keychain.
 
 ```sh
-sign_update --account local.inzone.menu -p InzoneMenu-1.5-universal.dmg
+sign_update --account local.inzone.menu -p InzoneMenu-1.6-universal.dmg
 ```
 
 Paste the resulting Base64 signature in place of SIGNATURE on its own line in the GitHub release notes, then attach the unchanged DMG.
