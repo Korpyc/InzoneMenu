@@ -2,7 +2,7 @@
 
 Check the battery level of your first-generation Sony INZONE H7 or H9 from the macOS menu bar. InzoneMenu can also switch audio to your headset when you turn it on and back to your preferred output when you turn it off.
 
-**[Download InzoneMenu 1.6](https://github.com/Korpyc/InzoneMenu/releases/download/v1.6/InzoneMenu-1.6-universal.dmg)** · macOS 14 or later · Apple Silicon and Intel · No Xcode required
+**[Download InzoneMenu 1.6.1](https://github.com/Korpyc/InzoneMenu/releases/download/v1.6.1/InzoneMenu-1.6.1-universal.dmg)** · macOS 14 or later · Apple Silicon and Intel · No Xcode required
 
 The menu and settings are available in English and Ukrainian. InzoneMenu is an independent project with no affiliation with Sony.
 
@@ -12,7 +12,7 @@ The menu and settings are available in English and Ukrainian. InzoneMenu is an i
 2. Set the switch on your first-generation USB receiver (`054c:0e53`) to **PC** and connect it to your Mac. Quit any other tools that poll the receiver.
 3. Open **InzoneMenu**. Click the headphones icon in the menu bar to check the connection, battery level, active output and auto power-off timer. Open **Settings…** for firmware and receiver details.
 
-The app has no Apple Developer ID signature or notarization. Starting with 1.6, releases use a persistent self-signed certificate. If macOS blocks the first launch because it cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Only open the app if you trust the download. The [release notes](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.6) include the disk image’s SHA-256 checksum.
+The app has no Apple Developer ID signature or notarization. Starting with 1.6, releases use a persistent self-signed certificate. If macOS blocks the first launch because it cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Only open the app if you trust the download. The [release notes](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.6.1) include the disk image’s SHA-256 checksum.
 
 ## Audio switching
 
@@ -83,10 +83,10 @@ Starting with 1.4, InzoneMenu checks GitHub Releases once a day for a newer stab
 
 ### Publishing a signed update
 
-Run `./build.sh --universal` on the signing Mac and package the already signed app at the path in `build/staged`. Do not sign the app again with an ad hoc identity. Use a stable tag such as `v1.6` and name the universal disk image `InzoneMenu-1.6-universal.dmg`. Match the app’s short version to the tag without the leading v. Sign the final DMG with the project’s Ed25519 key using the [Sparkle signing tools](https://sparkle-project.org/documentation/publishing/). Run this on the release Mac with the existing key in the login Keychain.
+Run `./build.sh --universal` on the signing Mac and package the already signed app at the path in `build/staged`. Do not sign the app again with an ad hoc identity. Use a stable tag such as `v1.6.1` and name the universal disk image `InzoneMenu-1.6.1-universal.dmg`. Match the app’s short version to the tag without the leading v. Sign the final DMG with the project’s Ed25519 key using the [Sparkle signing tools](https://sparkle-project.org/documentation/publishing/). Run this on the release Mac with the existing key in the login Keychain.
 
 ```sh
-sign_update --account local.inzone.menu -p InzoneMenu-1.6-universal.dmg
+sign_update --account local.inzone.menu -p InzoneMenu-1.6.1-universal.dmg
 ```
 
 Paste the resulting Base64 signature in place of SIGNATURE on its own line in the GitHub release notes, then attach the unchanged DMG.

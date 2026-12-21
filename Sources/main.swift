@@ -137,6 +137,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var menuOpen = false
     var pendingBalance: Int?
     weak var statusView: StatusView?
+    private var headsetItems: [NSMenuItem] = []
+    private weak var timerMenu: NSMenu?
     weak var visibleSettings: SettingsPanel?
     var detectReceiver: () -> Int32 = sonyPresent
     var readHeadset: (Int?, Headset?, Progress?, BalanceRequest, VolumeRequest?) -> Headset = Headset.read
@@ -356,15 +358,14 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let charging = info.charging ? " · " + t("Charging","Заряджаються") : ""
         let current = Audio.name(Audio.current())
         button.toolTip = description + charging + " · " + current
-        if let statusView, statusView.window != nil {
-            statusView.update(info, output:current, language:language)
+        if menuOpen {
+            statusView?.update(info, output:current, language:language)
+            updateHeadsetItems()
         }
         if menuOpen, let volumeView {
-            volumeView.isHidden = !linked
             if pendingVolume == nil { volumeView.update(linked ? info.volume : nil, muted:info.muted) }
         }
         if menuOpen, let balanceView {
-            balanceView.isHidden = !linked
             if pendingBalance == nil { balanceView.update(linked ? info.balance : nil) }
         }
         visibleSettings?.updateDetails()
@@ -376,9 +377,17 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         (list ?? menu).addItem(entry)
         return entry
     }
+    private func updateHeadsetItems() {
+        let hidden = info.battery == nil
+        for entry in headsetItems where entry.isHidden != hidden { entry.isHidden = hidden }
+        for entry in timerMenu?.items ?? [] {
+            let state: NSControl.StateValue = entry.tag == info.minutes ? .on : .off
+            if entry.state != state { entry.state = state }
+        }
+    }
     func menuWillOpen(_ menu: NSMenu) {
         menuOpen = true
-        if info.battery != nil { poll() }
+        poll()
     }
     func menuDidClose(_ menu: NSMenu) {
         menuOpen = false
@@ -397,6 +406,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         let t = language.text
+        headsetItems.removeAll()
         menu.removeAllItems()
         let header = StatusView(info, output:Audio.name(Audio.current()), language:language)
         statusView = header
@@ -404,30 +414,33 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         summary.view = header
         menu.addItem(summary)
         menu.addItem(.separator())
-        if info.battery != nil {
-            let volume = VolumeView(language:language)
-            volumeView = volume
-            volume.update(info.volume,muted:info.muted)
-            volume.onChange = { [weak self] in self?.changeVolume($0) }
-            let volumeItem = NSMenuItem()
-            volumeItem.view = volume
-            menu.addItem(volumeItem)
-            let balance = BalanceView(language:language)
-            balanceView = balance
-            balance.update(pendingBalance ?? info.balance)
-            balance.onChange = { [weak self] in self?.changeBalance($0) }
-            let control = NSMenuItem()
-            control.view = balance
-            menu.addItem(control)
-            menu.addItem(.separator())
-            let times = NSMenu()
-            for n in [0,1,2,5,15,30,60,180] {
-                let opt = item(n == 0 ? t("Never","Ніколи") : "\(n) " + t("min","хв"),#selector(timerChanged(_:)),nil,in:times)
-                opt.tag = n
-                opt.state = info.minutes == n ? .on : .off
-            }
-            item(t("Auto Power Off","Автовимкнення"),nil,"timer").submenu = times
+        // Keep the menu structure stable throughout AppKit tracking, even
+        // when the headset connects after the menu was opened.
+        let start = menu.numberOfItems
+        let volume = VolumeView(language:language)
+        volumeView = volume
+        volume.update(info.volume,muted:info.muted)
+        volume.onChange = { [weak self] in self?.changeVolume($0) }
+        let volumeItem = NSMenuItem()
+        volumeItem.view = volume
+        menu.addItem(volumeItem)
+        let balance = BalanceView(language:language)
+        balanceView = balance
+        balance.update(pendingBalance ?? info.balance)
+        balance.onChange = { [weak self] in self?.changeBalance($0) }
+        let control = NSMenuItem()
+        control.view = balance
+        menu.addItem(control)
+        menu.addItem(.separator())
+        let times = NSMenu()
+        for n in [0,1,2,5,15,30,60,180] {
+            let opt = item(n == 0 ? t("Never","Ніколи") : "\(n) " + t("min","хв"),#selector(timerChanged(_:)),nil,in:times)
+            opt.tag = n
         }
+        item(t("Auto Power Off","Автовимкнення"),nil,"timer").submenu = times
+        timerMenu = times
+        headsetItems = Array(menu.items.dropFirst(start))
+        updateHeadsetItems()
         if updates.showInMenu {
             let entry = item(updates.title(language),updates.busy ? nil : #selector(updateApp(_:)),"arrow.down.circle")
             entry.representedObject = updates.action()

@@ -118,9 +118,9 @@ for (battery, charging) in [(nil,false),(70,false),(70,true),(10,true),(10,false
     menu.info.charging = charging
     menu.render()
     menu.menuNeedsUpdate(menu.menu)
-    let volumes = menu.menu.items.compactMap { $0.view as? VolumeView }
+    let volumes = menu.menu.items.filter { !$0.isHidden }.compactMap { $0.view as? VolumeView }
     precondition(volumes.count == (battery == nil ? 0 : 1))
-    let mixes = menu.menu.items.compactMap { $0.view as? BalanceView }
+    let mixes = menu.menu.items.filter { !$0.isHidden }.compactMap { $0.view as? BalanceView }
     precondition(mixes.count == (battery == nil ? 0 : 1))
     let header = menu.menu.items.first!.view as! StatusView
     let fields = descendants(header).compactMap { $0 as? NSTextField }
@@ -133,7 +133,7 @@ for (battery, charging) in [(nil,false),(70,false),(70,true),(10,true),(10,false
     precondition(fields.contains { $0.stringValue == (battery == nil ? "Не підключено" : "Підключено") })
     let actions = menu.menu.items.filter { $0.submenu == nil }.compactMap { $0.action }.map(NSStringFromSelector)
     precondition(Set(actions) == Set(["showSettings", "quit"]), String(describing:actions))
-    let timers = menu.menu.items.compactMap { $0.submenu }.flatMap { $0.items }
+    let timers = menu.menu.items.filter { !$0.isHidden }.compactMap { $0.submenu }.flatMap { $0.items }
     precondition(timers.map { $0.tag } == (battery == nil ? [] : [0,1,2,5,15,30,60,180]))
     let title = button.attributedTitle
     precondition(button.image != nil && button.isEnabled)
@@ -147,6 +147,38 @@ for (battery, charging) in [(nil,false),(70,false),(70,true),(10,true),(10,false
     print(title.string,button.alphaValue,charging)
 }
 menu.enabled = false
+// Open disconnected. No second menuNeedsUpdate call is allowed in this test.
+menu.info = Headset()
+menu.menuNeedsUpdate(menu.menu)
+menu.menuWillOpen(menu.menu)
+let liveHeader = menu.statusView!
+let liveVolume = menu.volumeView!
+let liveBalance = menu.balanceView!
+let liveFields = descendants(liveHeader).compactMap { $0 as? NSTextField }
+let liveTimer = menu.menu.items.first { $0.submenu != nil }!
+func checkLive(_ connected: Bool) {
+    precondition(menu.menuOpen && menu.statusView === liveHeader)
+    precondition(liveFields.contains { $0.stringValue == (connected ? "Connected" : "Disconnected") })
+    precondition(liveVolume.enclosingMenuItem?.isHidden == !connected)
+    precondition(liveBalance.enclosingMenuItem?.isHidden == !connected)
+    precondition(liveTimer.isHidden == !connected)
+}
+checkLive(false)
+menu.apply(Headset(battery:70,minutes:15,balance:40,volume:11,present:true))
+checkLive(true)
+precondition(liveTimer.submenu?.items.first(where: { $0.state == .on })?.tag == 15)
+precondition(liveVolume.slider.integerValue == 11 && liveBalance.slider.integerValue == 40)
+menu.apply(Headset(present:true))
+checkLive(true)
+menu.apply(Headset(present:true))
+checkLive(false)
+menu.apply(Headset(battery:60,minutes:30,balance:60,volume:12,present:true))
+checkLive(true)
+precondition(liveFields.contains { $0.stringValue == "60%" })
+precondition(liveTimer.submenu?.items.first(where: { $0.state == .on })?.tag == 30)
+precondition(liveVolume.slider.integerValue == 12 && liveBalance.slider.integerValue == 60)
+menu.menuDidClose(menu.menu)
+print("Open menu: connect, missed poll, disconnect and reconnect passed")
 menu.receiverPresent = true
 menu.info = Headset(battery:70,present:true)
 var level = 27
