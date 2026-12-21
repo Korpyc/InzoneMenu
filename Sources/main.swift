@@ -161,6 +161,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     weak var statusView: StatusView?
     let features = HeadsetFeatures()
     let alerts = BatteryAlerts()
+    private var trackingNoise = false
+    private var readMix: Bool { menuOpen && !trackingNoise }
     private weak var noiseItem: NSMenuItem?
     private var headsetItems: [NSMenuItem] = []
     private weak var timerMenu: NSMenu?
@@ -288,7 +290,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if volume == nil, let value = pendingBalance {
             mix = .set(value)
             pendingBalance = nil
-        } else { mix = menuOpen && !control ? .read : .skip }
+        } else { mix = readMix && !control ? .read : .skip }
         let requested = control ? nil : setting
         if !control { setting = nil }
         readingStatus = !control && requested == nil
@@ -325,7 +327,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.apply(result)
                 }
                 if self.setting != nil || self.pendingBalance != nil || self.pendingVolume != nil ||
-                    (!control && self.menuOpen && mix == .skip && result.battery != nil) { self.poll(); return }
+                    (!control && self.readMix && mix == .skip && result.battery != nil) { self.poll(); return }
                 self.pollFeature()
                 // Measure from request start so a 450 ms timeout counts toward the interval.
                 let elapsed = ProcessInfo.processInfo.systemUptime - started
@@ -419,10 +421,17 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let hidden = info.battery == nil
         for entry in headsetItems where entry.isHidden != hidden { entry.isHidden = hidden }
         noiseItem?.isHidden = hidden || !features.h9
-        let mode = features.values[.ambient]?.first
+        let mode = features.display(.ambient)?.first
+        if let entry = noiseItem {
+            let t = language.text
+            let choices = [t("Off","Вимкнено"),"ANC",t("Ambient","Прозорість")]
+            let label = t("Noise Control","Керування шумом")
+            let title = mode.map { label + " · " + choices[Int($0)] } ?? label
+            if entry.title != title { entry.title = title }
+        }
         for option in noiseItem?.submenu?.items ?? [] {
             option.state = mode == UInt8(option.tag) ? .on : .off
-            option.isEnabled = mode != nil && features.busy != .ambient && !features.pending.contains { $0.feature == .ambient }
+            option.isEnabled = mode != nil
         }
         for entry in timerMenu?.items ?? [] {
             let state: NSControl.StateValue = entry.tag == info.minutes ? .on : .off
@@ -431,9 +440,28 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func menuWillOpen(_ menu: NSMenu) {
         menuOpen = true
+        trackingNoise = false
+        refreshNoise()
         poll()
     }
+    private func refreshNoise() {
+        guard features.h9 else { return }
+        features.prioritizeNoise = true
+        pollFeature()
+    }
+
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        guard menu === self.menu, menuOpen else { return }
+        let highlighted = item != nil && item === noiseItem
+        guard highlighted != trackingNoise else { return }
+        trackingNoise = highlighted
+        // The current mix stays visible while the user inspects the noise modes.
+        if highlighted { refreshNoise() }
+    }
+
     func menuDidClose(_ menu: NSMenu) {
+        trackingNoise = false
+        features.prioritizeNoise = false
         menuOpen = false
     }
     func changeVolume(_ value: Int) {

@@ -15,6 +15,8 @@ final class HeadsetPane: NSView {
     private let sidetoneLabel = NSTextField(labelWithString:"")
     private let side = VolumeSlider(value:0,minValue:0,maxValue:10,target:nil,action:nil)
     private let sideNumber = NSTextField(labelWithString:"")
+    private let cycleHint = NSTextField(labelWithString:"")
+    private let startHint = NSTextField(labelWithString:"")
     private let cycleLabel = NSTextField(labelWithString:"")
     private let cycle = NSPopUpButton()
     private let startLabel = NSTextField(labelWithString:"")
@@ -59,21 +61,27 @@ final class HeadsetPane: NSView {
         place(ambientNumber,337,203,65,18)
         place(ambient,0,225,402,23)
         place(focus,0,256,402,20)
-        place(cycleLabel,0,296,146,20)
-        place(cycle,145,290,257,28)
-        place(startLabel,0,331,146,20)
+        for hint in [cycleHint,startHint] {
+            hint.font = .systemFont(ofSize:11)
+            hint.textColor = .secondaryLabelColor
+        }
+        place(cycleLabel,0,285,144,20)
+        place(cycle,145,279,257,28)
+        place(cycleHint,0,306,402,16)
+        place(startLabel,0,331,144,20)
         place(startup,145,325,257,28)
-        place(led,0,366,402,20)
+        place(startHint,0,352,402,16)
+        place(led,0,375,402,20)
         let bottomLine = line(400)
         place(alerts,0,418,402,22)
         place(feedback,0,450,402,64)
-        h9Views = [bottomLine,noiseLabel,modes,ambientLabel,ambientNumber,ambient,focus,cycleLabel,cycle,startLabel,startup,led]
+        h9Views = [bottomLine,cycleHint,startHint,noiseLabel,modes,ambientLabel,ambientNumber,ambient,focus,cycleLabel,cycle,startLabel,startup,led]
         for label in [ambientNumber,sideNumber] {
             label.alignment = .right
             label.font = .monospacedDigitSystemFont(ofSize:12,weight:.medium)
         }
         for slider in [side,ambient] {
-            slider.isContinuous = false
+            slider.isContinuous = true
             slider.target = self
             slider.action = #selector(moved(_:))
         }
@@ -85,6 +93,11 @@ final class HeadsetPane: NSView {
         permissions.target = self
         permissions.action = #selector(openNotifications)
         permissions.isHidden = true
+        for picker in [cycle,startup] {
+            (picker.cell as? NSPopUpButtonCell)?.altersStateOfSelectedItem = false
+            NotificationCenter.default.addObserver(self,selector:#selector(willOpenPicker(_:)),
+                name:NSPopUpButton.willPopUpNotification,object:picker)
+        }
         alerts.target = self
         alerts.action = #selector(changeAlerts)
     }
@@ -103,12 +116,16 @@ final class HeadsetPane: NSView {
         ambient.setAccessibilityLabel(ambientLabel.stringValue)
         focus.title = t("Voice Focus · Emphasize nearby voices","Voice Focus · Виділяти голоси навколо")
         cycleLabel.stringValue = t("NC/AMB button","Кнопка NC/AMB")
+        cycleHint.stringValue = t("Press NC/AMB on the headset to cycle through these modes.","Кнопка NC/AMB на навушниках перемикає ці режими по колу.")
+        cycle.setAccessibilityHelp(cycleHint.stringValue)
         cycle.setAccessibilityLabel(cycleLabel.stringValue)
         cycle.removeAllItems()
         cycle.addItems(withTitles:Feature.cycles.map { flags in
             [1,2,0].filter { flags[$0] == 1 }.map { labels[$0] }.joined(separator:" → ")
         })
         startLabel.stringValue = t("At power on","При ввімкненні")
+        startHint.stringValue = t("Applies the next time you turn on the headset.","Цей режим діятиме з наступного ввімкнення навушників.")
+        startup.setAccessibilityHelp(startHint.stringValue)
         startup.setAccessibilityLabel(startLabel.stringValue)
         startup.removeAllItems()
         startup.addItems(withTitles:labels + [t("Previous mode","Попередній режим")])
@@ -116,6 +133,21 @@ final class HeadsetPane: NSView {
         alerts.title = t("Low battery alerts at 20%, 10% and 5%","Сповіщення про заряд на 20%, 10% і 5%")
         permissions.title = t("Notification Settings…","Параметри сповіщень…")
         localized = language
+    }
+
+    // AppKit selection and NSMenuItem checkmarks are separate state. Normalize
+    // all rows, including when a hardware refresh leaves the index unchanged.
+    private func select(_ picker: NSPopUpButton, index: Int) {
+        if picker.indexOfSelectedItem != index { picker.selectItem(at:index) }
+        for (i,item) in picker.itemArray.enumerated() {
+            let state: NSControl.StateValue = i == index ? .on : .off
+            if item.state != state { item.state = state }
+        }
+    }
+
+    @objc private func willOpenPicker(_ note: Notification) {
+        guard let picker = note.object as? NSPopUpButton else { return }
+        select(picker,index:picker.indexOfSelectedItem)
     }
 
     func refresh() {
@@ -127,7 +159,7 @@ final class HeadsetPane: NSView {
         status.stringValue = !linked ? t("Connect your headset to change its settings.","Підключіть навушники, щоб змінити налаштування.") :
             (f.micMuted.map { $0 ? t("Microphone muted","Мікрофон вимкнено") : t("Microphone on","Мікрофон увімкнено") } ?? t("Reading headset…","Отримання даних…"))
         func available(_ feature: Feature) -> Bool {
-            linked && f.values[feature] != nil && f.busy != feature && !f.pending.contains { $0.feature == feature }
+            linked && f.values[feature] != nil
         }
         func slider(_ control:VolumeSlider, _ number:NSTextField, _ value:UInt8?, _ enabled:Bool) {
             control.isEnabled = enabled
@@ -148,9 +180,9 @@ final class HeadsetPane: NSView {
         slider(ambient,ambientNumber,data?[1],ambientOn && available(.ambient))
         focus.state = data?[3] == 1 ? .on : .off
         focus.isEnabled = ambientOn && available(.ambient)
-        cycle.selectItem(at:f.display(.cycle).flatMap { Feature.cycles.firstIndex(of:$0) } ?? -1)
+        select(cycle,index:f.display(.cycle).flatMap { Feature.cycles.firstIndex(of:$0) } ?? -1)
         cycle.isEnabled = available(.cycle)
-        startup.selectItem(at:f.display(.startup).map { Int($0[0]) } ?? -1)
+        select(startup,index:f.display(.startup).map { Int($0[0]) } ?? -1)
         startup.isEnabled = available(.startup)
         led.state = f.display(.led)?.first == 1 ? .on : .off
         led.isEnabled = available(.led)
@@ -164,8 +196,6 @@ final class HeadsetPane: NSView {
                 : requestError
                 ? t("The permission request failed. Check Notification Settings.","Помилка запиту дозволу. Перевірте параметри сповіщень.")
                 : t("Alerts are paused. Allow notifications for InzoneMenu in System Settings.","Сповіщення призупинено. Дозвольте їх для InzoneMenu в Системних параметрах.")
-        } else if f.busy != nil {
-            feedback.stringValue = t("Checking the new setting…","Перевіряю нове значення…")
         } else if f.failed != nil {
             feedback.textColor = .systemOrange
             feedback.stringValue = t("The headset did not confirm the change. Check the connection and try again.","Навушники не підтвердили зміну. Перевірте підключення і повторіть спробу.")
@@ -174,10 +204,16 @@ final class HeadsetPane: NSView {
         }
     }
 
-    @objc private func moved(_ sender:NSSlider) {
-        owner.changeFeature(sender === side ? .sidetone : .ambient,index:sender === side ? 0 : 1,value:Int(sender.doubleValue.rounded()))
+    @objc private func moved(_ sender:VolumeSlider) {
+        let value = Int(sender.doubleValue.rounded())
+        guard !sender.dragging || sender.lastSent != value else { return }
+        if sender.dragging { sender.lastSent = value }
+        let number = sender === side ? sideNumber : ambientNumber
+        number.stringValue = "\(value) / \(Int(sender.maxValue))"
+        owner.changeFeature(sender === side ? .sidetone : .ambient,index:sender === side ? 0 : 1,value:value)
     }
     @objc private func changed(_ sender:NSControl) {
+        if let picker = sender as? NSPopUpButton { select(picker,index:picker.indexOfSelectedItem) }
         if sender === modes { owner.changeFeature(.ambient,value:modes.selectedSegment) }
         if sender === focus { owner.changeFeature(.ambient,index:3,value:focus.state == .on ? 1 : 0) }
         if sender === cycle { owner.changeFeature(.cycle,value:cycle.indexOfSelectedItem) }

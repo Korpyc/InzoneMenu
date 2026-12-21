@@ -333,6 +333,23 @@ print("Menu bar microphone on, muted, unknown, disconnected and stable title pas
 menu.menuNeedsUpdate(menu.menu)
 let noiseEntry = menu.menu.items.first { $0.submenu?.items.count == 3 }!
 precondition(!noiseEntry.isHidden && noiseEntry.submenu!.items[2].state == .on)
+precondition(noiseEntry.title.contains("Ambient"))
+features.prioritizeNoise = true
+features.lastRead[.mic] = .distantPast
+precondition(features.next(menu:true,settings:false) == .ambient)
+features.prioritizeNoise = false
+menu.menuOpen = true
+features.values[.ambient] = [1,20,255,0]
+menu.render()
+precondition(noiseEntry.title.contains("ANC") && noiseEntry.submenu!.items.map { $0.state } == [.off,.on,.off])
+menu.menu(menu.menu,willHighlight:noiseEntry)
+menu.poll()
+settle()
+precondition(ops.last == .skip && menu.request == nil)
+menu.menuDidClose(menu.menu)
+menu.stopPolling()
+features.values = [.model:[0],.mic:[1,255,255],.ambient:[2,20,255,0],.sidetone:[5,255],.cycle:[1,1,1],.startup:[3],.led:[0]]
+print("Noise priority, live status and focused submenu polling passed")
 let tabs = views.compactMap { $0 as? NSSegmentedControl }.first { $0.segmentCount == 2 }!
 let pane = views.compactMap { $0 as? HeadsetPane }.first!
 tabs.selectedSegment = 1
@@ -341,6 +358,22 @@ panel.contentView!.layoutSubtreeIfNeeded()
 precondition(!pane.isHidden && panel.contentView!.bounds.contains(pane.frame))
 let modes = pane.subviews.compactMap { $0 as? NSSegmentedControl }.first!
 precondition(modes.selectedSegment == 2 && modes.isEnabled)
+let headsetPickers = pane.subviews.compactMap { $0 as? NSPopUpButton }
+precondition(headsetPickers.count == 2)
+for index in [0,1,2,3,0,2] {
+    features.values[.cycle] = Feature.cycles[index]
+    features.values[.startup] = [UInt8(index)]
+    for pick in headsetPickers { pick.itemArray.forEach { $0.state = .on } }
+    menu.settings.updateDetails()
+    for pick in headsetPickers {
+        precondition(pick.indexOfSelectedItem == index)
+        precondition(pick.itemArray.filter { $0.state == .on } == [pick.itemArray[index]])
+        pick.itemArray.forEach { $0.state = .on }
+        NotificationCenter.default.post(name:NSPopUpButton.willPopUpNotification,object:pick)
+        precondition(pick.itemArray.filter { $0.state == .on } == [pick.itemArray[index]])
+    }
+}
+print("NC/AMB and startup each show exactly one checkmark after repeated selection and reopening")
 let alertBox = checks.first { $0.title.hasPrefix("Low battery alerts") }!
 let notificationSettings = checks.first { $0.title == "Notification Settings…" }!
 menu.defaults.set(true,forKey:"batteryAlertsPending")
@@ -355,6 +388,36 @@ menu.defaults.set(false,forKey:"batteryAlerts")
 menu.settings.updateDetails()
 precondition(alertBox.state == .off && notificationSettings.isHidden)
 print("Pending, authorized and disabled alert controls passed")
+let now = Date()
+features.lastRead[.ambient] = now
+precondition(features.base(.ambient,now:now) == [2,20,255,0])
+precondition(features.base(.ambient,now:now.addingTimeInterval(1)) == nil)
+features.active = FeatureChange(feature:.ambient,index:1,value:12)
+for n in 1...10 { features.enqueue(FeatureChange(feature:.ambient,index:1,value:n)) }
+features.enqueue(FeatureChange(feature:.ambient,index:3,value:1))
+menu.settings.updateDetails()
+let liveSliders = pane.subviews.compactMap { $0 as? VolumeSlider }
+precondition(liveSliders.count == 2 && liveSliders.allSatisfy { $0.isContinuous && $0.isEnabled })
+precondition(modes.isEnabled && features.pending.count == 2)
+precondition(features.display(.ambient) == [2,10,255,1])
+features.complete(.ambient,result:FeatureResult(data:[2,12,255,0],sent:true),now:now)
+precondition(features.token == nil && features.base(.ambient,now:now) == [2,12,255,0])
+precondition(features.next(menu:true,settings:true,now:now) != .ambient)
+features.active = features.pending.removeFirst()
+features.complete(.ambient,result:FeatureResult(data:[2,10,255,0],sent:true),now:now)
+features.active = features.pending.removeFirst()
+features.complete(.ambient,result:FeatureResult(data:[2,10,255,1],sent:true),now:now)
+precondition(features.next(menu:false,settings:false,now:now.addingTimeInterval(1)) == .ambient)
+features.complete(.ambient,result:FeatureResult(data:[2,20,255,0]))
+precondition(features.failed == .ambient && features.display(.ambient) == [2,20,255,0])
+features.enqueue(FeatureChange(feature:.ambient,index:0,value:1))
+features.active = features.pending.removeFirst()
+features.complete(.ambient,result:FeatureResult(data:[1,20,255,0],sent:true))
+precondition(features.failed == nil && features.checks.count == 1)
+features.complete(.ambient,result:FeatureResult(data:[1,20,255,0]))
+precondition(features.failed == nil && features.checks.isEmpty)
+features.values[.ambient] = [2,20,255,0]
+print("Live sliders, coalescing, nonblocking verification, stale cache and rollback passed")
 let oldToken = Progress(totalUnitCount:1)
 features.token = oldToken
 features.pending.append(FeatureChange(feature:.ambient,index:0,value:1))

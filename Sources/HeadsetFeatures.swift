@@ -41,9 +41,9 @@ struct FeatureChange {
 
 struct FeatureResult {
     var data: [UInt8]?
-    var confirmed = false
+    var sent = false
 
-    static func perform(_ feature: Feature, _ change: FeatureChange?, _ token: Progress) -> Self {
+    static func perform(_ feature: Feature, _ change: FeatureChange?, _ token: Progress, cached: [UInt8]?) -> Self {
         guard !token.isCancelled else { return Self() }
         let fd = sonyOpen()
         guard fd >= 0 else { return Self() }
@@ -56,16 +56,15 @@ struct FeatureResult {
             let bytes = Array(buf.prefix(feature == .model ? 1 : Int(n)))
             return feature.valid(bytes) ? bytes : nil
         }
-        guard let current = read() else { return Self() }
-        guard let change else { return Self(data:current,confirmed:true) }
-        guard !token.isCancelled, change.feature == feature,
+        guard let change else { return Self(data:read()) }
+        guard let current = cached ?? read(), !token.isCancelled,
+              change.feature == feature,
               let target = feature.modified(current,index:change.index,value:change.value)
-        else { return Self(data:current) }
-        if target == current { return Self(data:current,confirmed:true) }
-        // Some mode changes report a notification instead of an ACK.
-        // Re-read the actual setting before updating any visible controls.
+        else { return Self() }
+        // A cached value may be a previous request that hasn't settled yet.
+        // Send the explicit target even if the receiver still echoes it.
         _ = sonySetFeature(fd,feature.rawValue,target,Int32(target.count))
-        return Self(data:target,confirmed:true)
+        return Self(data:target,sent:true)
     }
 }
 
@@ -74,15 +73,66 @@ final class HeadsetFeatures {
     var failed: Feature?
     var pending = [FeatureChange]()
     var active: FeatureChange?
-    var busy: Feature? { active?.feature }
-
-    // Keep the requested position visible until verification completes.
-    func display(_ feature: Feature) -> [UInt8]? {
-        guard let current = values[feature] else { return nil }
-        guard let edit = pending.last(where:{ $0.feature == feature }) ?? active,
-              edit.feature == feature else { return current }
-        return feature.modified(current,index:edit.index,value:edit.value) ?? current
+    struct Verification {
+        let target: [UInt8]
+        let due: Date
     }
+    var checks: [Feature:Verification] = [:]
+    var prioritizeNoise = false
+    private var stale = Set<Feature>()
+
+    // Compose edits to mode, level and Voice Focus in the same four-byte packet.
+    func display(_ feature: Feature) -> [UInt8]? {
+        guard var bytes = checks[feature]?.target ?? values[feature] else { return nil }
+        if let edit = active, edit.feature == feature {
+            bytes = feature.modified(bytes,index:edit.index,value:edit.value) ?? bytes
+        }
+        for edit in pending where edit.feature == feature {
+            bytes = feature.modified(bytes,index:edit.index,value:edit.value) ?? bytes
+        }
+        return bytes
+    }
+
+    func enqueue(_ edit: FeatureChange) {
+        if let i = pending.firstIndex(where:{ $0.feature == edit.feature && $0.index == edit.index }) {
+            pending[i] = edit
+            // A skipped switch into Ambient cannot unlock its dependent edits.
+            if edit.feature == .ambient && edit.index == 0 && edit.value != 2 {
+                pending.removeAll { $0.feature == .ambient && $0.index != 0 }
+            }
+        } else {
+            pending.append(edit)
+        }
+        if failed == edit.feature { failed = nil }
+    }
+
+    func base(_ feature: Feature, now: Date = Date()) -> [UInt8]? {
+        if let check = checks[feature] { return check.target }
+        // Only partial packets require a fresh read to preserve unrelated fields.
+        if feature == .ambient || feature == .sidetone {
+            guard !stale.contains(feature), let date = lastRead[feature], now.timeIntervalSince(date) < 0.8 else { return nil }
+        }
+        return values[feature]
+    }
+
+    func complete(_ feature: Feature, result: FeatureResult, now: Date = Date()) {
+        let writing = active != nil
+        active = nil
+        token = nil
+        if writing {
+            guard result.sent, let target = result.data else { failed = feature; return }
+            // Keep the receiver's settling time off the critical path.
+            checks[feature] = Verification(target:target,due:now.addingTimeInterval(0.9))
+            return
+        }
+        lastRead[feature] = now
+        if result.data == nil { stale.insert(feature) } else { stale.remove(feature) }
+        if let bytes = result.data { values[feature] = bytes }
+        else if feature == .mic { values[feature] = nil }
+        if let check = checks.removeValue(forKey:feature), check.target != result.data,
+           !pending.contains(where:{ $0.feature == feature }) { failed = feature }
+    }
+
     var token: Progress?
     var lastRead: [Feature:Date] = [:]
     var model: String? {
@@ -99,14 +149,21 @@ final class HeadsetFeatures {
             guard let last = lastRead[.model] else { return .model }
             return now.timeIntervalSince(last) >= 5 ? .model : nil
         }
+        if menu && prioritizeNoise && h9 && checks[.ambient] == nil &&
+            now.timeIntervalSince(lastRead[.ambient] ?? .distantPast) >= 0.2 {
+            return .ambient
+        }
+        if let first = checks.min(by:{ $0.value.due < $1.value.due }), first.value.due <= now {
+            return first.key
+        }
         var list: [Feature] = [.mic,.ambient,.sidetone]
         if settings { list += [.cycle,.startup,.led] }
         return list.filter { f in
-            guard supports(f) else { return false }
+            guard supports(f), checks[f] == nil else { return false }
             guard let date = lastRead[f] else { return true }
             if f == .mic { return now.timeIntervalSince(date) >= (values[f] == nil ? 2 : 0.7) }
             if values[f] == nil { return (menu || settings) && now.timeIntervalSince(date) > 5 }
-            if f == .ambient { return (menu || settings) && now.timeIntervalSince(date) >= 0.8 }
+            if f == .ambient { return (menu || settings) && now.timeIntervalSince(date) >= 0.3 }
             return settings && now.timeIntervalSince(date) >= 12
         }.min { (lastRead[$0] ?? .distantPast) < (lastRead[$1] ?? .distantPast) }
     }
@@ -116,6 +173,9 @@ final class HeadsetFeatures {
         values.removeAll()
         lastRead.removeAll()
         pending.removeAll()
+        checks.removeAll()
+        prioritizeNoise = false
+        stale.removeAll()
         active = nil
         failed = nil
     }
@@ -124,11 +184,9 @@ final class HeadsetFeatures {
 extension MenuApp {
     func changeFeature(_ feature: Feature, index: Int = 0, value: Int) {
         guard !sleeping, receiverPresent, info.battery != nil, features.supports(feature),
-              let bytes = features.values[feature],
+              let bytes = features.display(feature),
               feature.modified(bytes,index:index,value:value) != nil else { return }
-        features.pending.removeAll { $0.feature == feature && $0.index == index }
-        features.pending.append(FeatureChange(feature:feature,index:index,value:value))
-        features.failed = nil
+        features.enqueue(FeatureChange(feature:feature,index:index,value:value))
         pollFeature()
         visibleSettings?.updateDetails()
     }
@@ -140,6 +198,8 @@ extension MenuApp {
               info.battery != nil, features.token == nil, pendingVolume == nil, pendingBalance == nil else { return }
         let change = features.pending.first
         guard let feature = change?.feature ?? features.next(menu:menuOpen,settings:visibleSettings?.headsetVisible == true) else { return }
+        if feature == .ambient { features.prioritizeNoise = false }
+        let cached = change == nil ? nil : features.base(feature)
         if change != nil { features.pending.removeFirst(); features.active = change }
         let token = Progress(totalUnitCount:1)
         features.token = token
@@ -148,27 +208,14 @@ extension MenuApp {
                 guard let self, self.features.token === token, !token.isCancelled else { return }
                 let f = self.features
                 let previous = f.values[feature]
-                f.token = nil
-                f.active = nil
-                f.lastRead[feature] = Date()
-                if let bytes = result.data { f.values[feature] = bytes }
-                else if feature == .mic { f.values[feature] = nil }
-                if change != nil { f.failed = result.confirmed ? nil : feature }
+                f.complete(feature,result:result)
                 if feature != .mic || previous != f.values[feature] { self.render() }
-                if !f.pending.isEmpty || self.request == nil { self.pollFeature() }
+                if !f.pending.isEmpty || f.prioritizeNoise || self.request == nil { self.pollFeature() }
             }
             CFRunLoopWakeUp(CFRunLoopGetMain())
         }
-        let queue = worker
-        queue.async {
-            let result = FeatureResult.perform(feature,change,token)
-            guard change != nil, result.confirmed else { finish(result); return }
-            // The receiver may echo the target before the headset applies it.
-            // Leave the queue available for volume and connection checks.
-            queue.asyncAfter(deadline:.now()+0.9) {
-                let actual = FeatureResult.perform(feature,nil,token)
-                finish(FeatureResult(data:actual.data,confirmed:actual.data == result.data))
-            }
+        worker.async {
+            finish(FeatureResult.perform(feature,change,token,cached:cached))
         }
     }
 }
