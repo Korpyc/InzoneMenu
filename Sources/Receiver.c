@@ -76,7 +76,7 @@ static uint8_t checksum(const uint8_t *p, int n) {
     return sum;
 }
 
-// MDR GET or timer SET. Accept only complete matching frames.
+// MDR GET or timer and Game/Chat SET. Accept only complete matching frames.
 int sonyQuery(int fd, uint8_t event, int setting, uint8_t *result) {
     int set = setting >= 0;
     uint8_t request[13] = {1,0,252,8+set,150,195,65,event,1+set,1,0,(uint8_t)setting};

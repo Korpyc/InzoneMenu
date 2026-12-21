@@ -128,11 +128,16 @@ struct Release: Decodable {
 
 @MainActor final class Updates {
     enum State {
-        case idle, checking, current, failed, offered(Release), downloadFailed, downloading, ready(Release,Data), installing, installFailed
+        case idle, checking, current, failed, offered(Release), downloadFailed, downloading, installing, installFailed
     }
     private(set) var state = State.idle { didSet { changed?() } }
     var getMetadata: () async throws -> Data = { try await Release.fetch(Release.endpoint,limit:1_000_000) }
     var getImage: (Release) async throws -> Data = { try await $0.download() }
+    var installImage: (Release, Data) async throws -> Void = { release, image in
+        let target = Bundle.main.bundleURL
+        try await Task.detached { try release.install(image,target:target) }.value
+    }
+    var finishUpdate: () -> Void = { NSApp.terminate(nil) }
     var changed: (() -> Void)?
     private var timer: Timer?
     let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.0"
@@ -154,7 +159,7 @@ struct Release: Decodable {
 
     private func check() {
         switch state {
-        case .checking,.downloading,.ready,.installing,.installFailed: return
+        case .checking,.downloading,.installing,.installFailed: return
         default: break
         }
         state = .checking
@@ -173,7 +178,7 @@ struct Release: Decodable {
 
     var showInMenu: Bool {
         switch state {
-        case .offered,.downloading,.ready,.installing,.installFailed,.downloadFailed: return true
+        case .offered,.downloading,.installing,.installFailed,.downloadFailed: return true
         default: return false
         }
     }
@@ -188,10 +193,9 @@ struct Release: Decodable {
         let t = language.text
         switch state {
         case .checking: return t("Checking…","Перевірка…")
-        case .offered(let release): return t("Download ","Завантажити ") + release.version
+        case .offered(let release): return t("Update to \(release.version) and Restart","Оновити до \(release.version) й перезапустити")
         case .downloadFailed: return t("Download failed · Check again","Збій завантаження · Перевірити знову")
         case .downloading: return t("Downloading…","Завантаження…")
-        case .ready: return t("Install and Restart","Встановити й перезапустити")
         case .installing: return t("Installing…","Встановлення…")
         case .installFailed: return t("Open Releases…","Відкрити релізи…")
         default: return t("Check for Updates","Перевірити оновлення")
@@ -203,7 +207,6 @@ struct Release: Decodable {
         switch state {
         case .current: return t("Up to date","Актуальна версія")
         case .failed: return t("Couldn’t check for updates","Не вдалося перевірити оновлення")
-        case .ready(let release,_): return release.version + t(" ready"," готова")
         case .installFailed: return t("Install manually","Встановіть вручну")
         default: return "InzoneMenu " + version
         }
@@ -217,20 +220,15 @@ struct Release: Decodable {
                 guard let self, case .offered(let current) = state, current.version == release.version else { return }
                 state = .downloading
                 Task {
-                    do { self.state = .ready(release,try await self.getImage(release)) }
-                    catch { self.state = .downloadFailed }
-                }
-            }
-        case .ready(let release,let image):
-            return { [weak self] in
-                guard let self, case .ready = state else { return }
-                state = .installing
-                let target = Bundle.main.bundleURL
-                Task {
+                    let image: Data
+                    do { image = try await self.getImage(release) }
+                    catch { self.state = .downloadFailed; return }
+
+                    self.state = .installing
                     do {
-                        try await Task.detached { try release.install(image,target:target) }.value
+                        try await self.installImage(release,image)
                         self.state = .idle
-                        NSApp.terminate(nil)
+                        self.finishUpdate()
                     } catch { self.state = .installFailed }
                 }
             }

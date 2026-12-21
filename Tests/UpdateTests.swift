@@ -19,18 +19,40 @@ import Foundation
         precondition((try? r.verify(modified)) == nil)
 
         let u = Updates()
-        var downloads = 0
+        var events = [String]()
         u.getMetadata = { metadata }
-        u.getImage = { _ in downloads += 1; return image }
+        u.getImage = { _ in events.append("download"); return image }
+        u.installImage = { release, data in
+            try release.verify(data)
+            events.append("install")
+        }
+        u.finishUpdate = { events.append("restart") }
         u.action()()
         while u.busy { await Task.yield() }
-        precondition(downloads == 0 && u.title(.uk) == "Завантажити 1.3")
-        let download = u.action()
-        download()
+        precondition(events.isEmpty && u.title(.uk) == "Оновити до 1.3 й перезапустити")
+        precondition(u.title(.en) == "Update to 1.3 and Restart")
+        let update = u.action()
+        update()
+        update()
         while u.busy { await Task.yield() }
-        download()
-        precondition(downloads == 1 && u.title(.en) == "Install and Restart" && u.title(.uk) == "Встановити й перезапустити")
-        print("Version filtering, signature verification, tamper rejection and separate consent passed")
+        update()
+        precondition(events == ["download","install","restart"])
+
+        events.removeAll()
+        u.getImage = { _ in throw Release.Failure.invalid }
+        u.action()()
+        while u.busy { await Task.yield() }
+        u.action()()
+        while u.busy { await Task.yield() }
+        guard case .downloadFailed = u.state, events.isEmpty else { fatalError() }
+        u.getImage = { _ in image }
+        u.installImage = { _,_ in throw Release.Failure.install }
+        u.action()()
+        while u.busy { await Task.yield() }
+        u.action()()
+        while u.busy { await Task.yield() }
+        guard case .installFailed = u.state, events.isEmpty else { fatalError() }
+        print("Version checks, tamper rejection, one-click update, duplicate clicks and failures passed")
         if CommandLine.arguments.count > 1 {
             let fm = FileManager.default
             let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

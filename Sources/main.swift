@@ -1,14 +1,19 @@
 import AppKit
 
+enum BalanceRequest: Equatable {
+    case skip, read, set(Int)
+}
+
 struct Headset {
     var battery: Int?
     var charging = false
     var firmware = ""
     var minutes: Int?
+    var balance: Int?
     var issue: ReceiverIssue?
     var present = false
 
-    static func read(_ setting: Int? = nil, previous: Headset? = nil, cancellation: Progress? = nil) -> Headset {
+    static func read(_ setting: Int? = nil, previous: Headset? = nil, cancellation: Progress? = nil, balance: BalanceRequest = .skip) -> Headset {
         var info = Headset()
         guard cancellation?.isCancelled != true else { return info }
         let fd = sonyOpen()
@@ -27,6 +32,13 @@ struct Headset {
         guard b.count >= 2, b[1] <= 100 else { return info }
         info.battery = Int(b[1])
         info.charging = b[0] == 1
+        if balance != .skip {
+            if case let .set(value) = balance, (0...100).contains(value) {
+                _ = query(34,value)
+            }
+            let mix = query(34)
+            if mix.count == 1, mix[0] <= 100 { info.balance = Int(mix[0]) }
+        }
         if let setting { _ = query(129,setting) }
         if let previous, previous.minutes != nil, !previous.firmware.isEmpty, setting == nil {
             info.minutes = previous.minutes
@@ -46,10 +58,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let worker = DispatchQueue(label:"sony.serial")
     var router = Router()
     var info = Headset()
+    weak var balanceView: BalanceView?
+    var menuOpen = false
+    var pendingBalance: Int?
     weak var statusView: StatusView?
     weak var visibleSettings: SettingsPanel?
     var detectReceiver: () -> Int32 = sonyPresent
-    var readHeadset: (Int?, Headset?, Progress?) -> Headset = Headset.read
+    var readHeadset: (Int?, Headset?, Progress?, BalanceRequest) -> Headset = Headset.read
     var watcher: USBWatcher?
     var sleeping = false
     var receiverPresent = false
@@ -98,6 +113,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pollTimer = nil
         request?.cancel()
         request = nil
+        pendingBalance = nil
         setting = nil
     }
     @objc func willSleep() {
@@ -148,11 +164,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let token = Progress(totalUnitCount:1)
         request = token
         let started = ProcessInfo.processInfo.systemUptime
+        let mix: BalanceRequest = pendingBalance.map(BalanceRequest.set) ?? (menuOpen ? .read : .skip)
+        pendingBalance = nil
         let requested = setting
         setting = nil
         let cached = Date() < nextRefresh ? info : nil
         worker.async { [readHeadset] in
-            let result = readHeadset(requested,cached,token)
+            let result = readHeadset(requested,cached,token,mix)
             DispatchQueue.main.async {
                 guard self.request === token, !token.isCancelled else { return }
                 self.request = nil
@@ -162,7 +180,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 if cached == nil && result.battery != nil { self.nextRefresh = Date().addingTimeInterval(60) }
                 self.apply(result)
-                if self.setting != nil { self.poll(); return }
+                if self.setting != nil || self.pendingBalance != nil || (self.menuOpen && mix == .skip && result.battery != nil) { self.poll(); return }
                 // Measure from request start so a 450 ms timeout counts toward the interval.
                 let elapsed = ProcessInfo.processInfo.systemUptime - started
                 let delay = max(0.05, self.router.pollInterval - elapsed)
@@ -214,6 +232,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let statusView, statusView.window != nil {
             statusView.update(info, output:current, language:language)
         }
+        if menuOpen, let balanceView {
+            balanceView.isHidden = !linked
+            if pendingBalance == nil { balanceView.update(linked ? info.balance : nil) }
+        }
         visibleSettings?.updateDetails()
     }
     @discardableResult func item(_ text:String,_ action:Selector? = nil,_ symbol:String? = nil,in list:NSMenu? = nil) -> NSMenuItem {
@@ -222,6 +244,19 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let symbol { entry.image = NSImage(systemSymbolName:symbol,accessibilityDescription:nil) }
         (list ?? menu).addItem(entry)
         return entry
+    }
+    func menuWillOpen(_ menu: NSMenu) {
+        menuOpen = true
+        if info.battery != nil { poll() }
+    }
+    func menuDidClose(_ menu: NSMenu) {
+        menuOpen = false
+    }
+    func changeBalance(_ value: Int) {
+        guard !sleeping, receiverPresent, info.battery != nil,
+              (0...100).contains(value), value % 10 == 0 else { return }
+        pendingBalance = value
+        poll()
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         let t = language.text
@@ -233,6 +268,14 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(summary)
         menu.addItem(.separator())
         if info.battery != nil {
+            let balance = BalanceView(language:language)
+            balanceView = balance
+            balance.update(pendingBalance ?? info.balance)
+            balance.onChange = { [weak self] in self?.changeBalance($0) }
+            let control = NSMenuItem()
+            control.view = balance
+            menu.addItem(control)
+            menu.addItem(.separator())
             let times = NSMenu()
             for n in [0,1,2,5,15,30,60,180] {
                 let opt = item(n == 0 ? t("Never","Ніколи") : "\(n) " + t("min","хв"),#selector(timerChanged(_:)),nil,in:times)

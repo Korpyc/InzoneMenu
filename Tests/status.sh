@@ -118,6 +118,8 @@ for (battery, charging) in [(nil,false),(70,false),(70,true),(10,true),(10,false
     menu.info.charging = charging
     menu.render()
     menu.menuNeedsUpdate(menu.menu)
+    let mixes = menu.menu.items.compactMap { $0.view as? BalanceView }
+    precondition(mixes.count == (battery == nil ? 0 : 1))
     let header = menu.menu.items.first!.view as! StatusView
     let fields = descendants(header).compactMap { $0 as? NSTextField }
     precondition(fields.contains { $0.stringValue == (battery == nil ? "Disconnected" : "Connected") })
@@ -142,6 +144,49 @@ for (battery, charging) in [(nil,false),(70,false),(70,true),(10,true),(10,false
     } else { precondition(title.length == 0) }
     print(title.string,button.alphaValue,charging)
 }
+menu.enabled = false
+menu.receiverPresent = true
+menu.info = Headset(battery:70,present:true)
+var position = 40
+var ops = [BalanceRequest]()
+menu.readHeadset = { _,_,_,mix in
+    ops.append(mix)
+    if case let .set(n) = mix { position = n }
+    return Headset(battery:70,balance:mix == .skip ? nil : position,present:true)
+}
+func settle() {
+    menu.worker.sync {}
+    RunLoop.main.run(until:Date().addingTimeInterval(0.05))
+}
+menu.menuNeedsUpdate(menu.menu)
+menu.menuWillOpen(menu.menu)
+settle()
+let view = menu.balanceView!
+let slider = view.slider
+precondition(ops == [.read] && slider.isEnabled && slider.integerValue == 40)
+position = 60
+menu.poll()
+settle()
+precondition(slider.integerValue == 60 && ops == [.read,.read])
+slider.integerValue = 30
+precondition(slider.sendAction(slider.action,to:slider.target))
+settle()
+precondition(position == 30 && ops.last == .set(30))
+let double = NSEvent.mouseEvent(with:.leftMouseDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:0,context:nil,eventNumber:1,clickCount:2,pressure:1)!
+slider.mouseDown(with:double)
+settle()
+precondition(position == 50 && ops.last == .set(50))
+precondition(descendants(view).compactMap { $0 as? NSTextField }.contains { $0.stringValue == "Center" })
+view.update(nil)
+slider.mouseDown(with:double)
+precondition(!slider.isEnabled && ops.count == 4)
+menu.menuDidClose(menu.menu)
+menu.poll()
+settle()
+precondition(ops == [.read,.read,.set(30),.set(50),.skip])
+menu.stopPolling()
+print("Game/Chat menu visibility, read-only sync, slider, double click, missing values and closed-menu idle passed")
+
 SWIFT
-swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift Sources/StatusView.swift Sources/Updates.swift build/iconcheck/main.swift build/receiver.o -framework IOKit -o build/iconcheck/test
+swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift Sources/StatusView.swift Sources/BalanceView.swift Sources/Updates.swift build/iconcheck/main.swift build/receiver.o -framework IOKit -o build/iconcheck/test
 build/iconcheck/test
