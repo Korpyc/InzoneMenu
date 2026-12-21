@@ -1,8 +1,8 @@
 # InzoneMenu
 
-Check the battery level of your first-generation Sony INZONE H7 or H9 from the macOS menu bar. InzoneMenu can also switch audio to your headset when you turn it on and back to your speakers when you turn it off.
+Check the battery level of your first-generation Sony INZONE H7 or H9 from the macOS menu bar. InzoneMenu can also switch audio to your headset when you turn it on and back to your preferred output when you turn it off.
 
-**[Download InzoneMenu 1.2.1](https://github.com/Korpyc/InzoneMenu/releases/download/v1.2.1/InzoneMenu-1.2.1-universal.dmg)** · macOS 14 or later · Apple Silicon and Intel · No Xcode required
+**[Download InzoneMenu 1.3](https://github.com/Korpyc/InzoneMenu/releases/download/v1.3/InzoneMenu-1.3-universal.dmg)** · macOS 14 or later · Apple Silicon and Intel · No Xcode required
 
 The menu and settings are available in English and Ukrainian. InzoneMenu is an independent project with no affiliation with Sony.
 
@@ -10,19 +10,21 @@ The menu and settings are available in English and Ukrainian. InzoneMenu is an i
 
 1. Quit any running copy of InzoneMenu. Open the downloaded disk image, drag **InzoneMenu.app** to **Applications**, then eject the disk image.
 2. Set the switch on your first-generation USB receiver (`054c:0e53`) to **PC** and connect it to your Mac. Quit any other tools that poll the receiver.
-3. Open **InzoneMenu**. Click the headphones icon in the menu bar to see the battery level, charging status, firmware version and auto power-off timer.
+3. Open **InzoneMenu**. Click the headphones icon in the menu bar to check the connection, battery level, active output and auto power-off timer. Open **Settings…** for firmware and receiver details.
 
-The app is ad hoc signed and has no Apple Developer ID signature or notarization. If macOS blocks the first launch because it cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Only open the app if you trust the download. The [release notes](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.2.1) include the disk image’s SHA-256 checksum.
+The app is ad hoc signed and has no Apple Developer ID signature or notarization. If macOS blocks the first launch because it cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Only open the app if you trust the download. The [release notes](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.3) include the disk image’s SHA-256 checksum.
 
 ## Audio switching
 
-Automatic switching uses the exact output names in [Route.swift](Sources/Route.swift).
+In **Settings → Return audio to**, choose what happens when the headset stops responding.
 
-- When the headset connects, the app switches from `MAG 341C OLED` or `MacBook Pro Speakers` to `INZONE H9 / INZONE H7 - Game`.
-- After two consecutive missed replies, the app switches from Game back to the MSI monitor, or to MacBook Pro Speakers if the monitor is unavailable. **Losing the wireless connection can send audio to your speakers.**
-- Bluetooth, INZONE Chat and other outputs stay under macOS control. A manual selection lasts until the next headset connection change. Alerts follow the main output if both previously used the same device. The microphone stays unchanged.
+- **Auto · Previous device** (default) saves the output active just before InzoneMenu switches to Game. If that device is unavailable, the app tries built-in audio.
+- **System default** leaves the output choice to macOS on disconnect. A connected USB receiver can keep INZONE Game selected even while the headset is off.
+- **A specific device** returns to that output when available. If it disappears, the app tries the previous device and then built-in audio. Your selection stays saved for future connections.
 
-If your display model or device names differ, you can still use battery monitoring and select your output manually in macOS. To customize automatic switching, edit the output names before building from source.
+InzoneMenu identifies return devices by their Core Audio UID. It can switch from an external display, USB interface, Bluetooth headphones or built-in audio to INZONE Game. It leaves INZONE Chat alone. A manual switch away from Game takes precedence when the headset turns off. If the receiver itself is unplugged, macOS handles the output change.
+
+After two missed replies, **audio can play through your speakers**, even during a wireless dropout. If no suitable device is available, InzoneMenu leaves the output unchanged. Alerts follow the main output if both previously used the same device. The microphone stays unchanged.
 
 ## Receiver and power management
 
@@ -47,6 +49,7 @@ Click the headphones icon and choose **Settings…** (Налаштування�
 
 - **Language** — choose English, Українська or System Default. The default follows the first supported language in your macOS preferences and falls back to English.
 - **Automatically switch audio for INZONE** — turn this off to keep battery monitoring while choosing the output yourself.
+- **Return audio to** — choose the previous device, the system default or a specific output. See [Audio switching](#audio-switching) for fallback behavior.
 - **Open at login** — start InzoneMenu when you sign in. Install the app in Applications first. If prompted, allow it in System Settings → General → Login Items.
 - **Refresh** — check the USB receiver and reload the headset status manually. The app also refreshes automatically.
 

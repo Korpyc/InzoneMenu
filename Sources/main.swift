@@ -67,6 +67,15 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     var language: Language { preference.resolved() }
+    var outputList: () -> [Output] = Audio.outputs
+    var returnMode: ReturnMode {
+        get {
+            guard let data = defaults.data(forKey:"returnMode"),
+                  let mode = try? JSONDecoder().decode(ReturnMode.self,from:data) else { return .auto }
+            return mode
+        }
+        set { defaults.set(try? JSONEncoder().encode(newValue),forKey:"returnMode") }
+    }
     var enabled: Bool {
         get { !defaults.bool(forKey:"manual") }
         set { defaults.set(!newValue,forKey:"manual") }
@@ -164,14 +173,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func apply(_ snapshot: Headset) {
         let live = snapshot.battery != nil
         if snapshot.issue == nil || live {
-            let id = Audio.current()
-            let devices = Audio.outputs()
-            let prior = router
-            if let target = router.update(live,current:devices[id] ?? "",available:Array(devices.values),enabled:enabled),
-               let device = devices.first(where:{$0.value == target})?.key,
-               !Audio.change(from:id,to:device), Audio.current() == id {
-                router = prior
-            }
+            if router.linked == nil { router.previous = defaults.string(forKey:"previousOutputUID") }
+            let saved = router.previous
+            router.update(live, enabled:enabled, mode:returnMode, current:Audio.selected,
+                          available:outputList, change:Audio.change)
+            if router.previous != saved { defaults.set(router.previous,forKey:"previousOutputUID") }
         }
         if live || router.linked != true || snapshot.issue != nil { info = snapshot }
         render()
@@ -241,7 +247,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 }
 
 if CommandLine.arguments.contains("--probe") {
-    print(Headset.read(), Audio.outputs(),Audio.name(Audio.current()))
+    print(Headset.read(), Audio.outputs().map(\.name),Audio.name(Audio.current()))
 } else {
     let app = NSApplication.shared
     let delegate = MenuApp()

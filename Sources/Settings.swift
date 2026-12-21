@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 import ServiceManagement
 
 protocol LoginControl {
@@ -39,11 +40,15 @@ struct LoginItem: LoginControl {
 }
 
 final class SettingsPanel: NSObject {
-    private let window = NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:330),
+    private let window = NSWindow(contentRect:NSRect(x:0,y:0,width:450,height:426),
                                   styleMask:[.titled,.closable], backing:.buffered, defer:false)
     private let languageLabel = NSTextField(labelWithString:"")
     private let picker = NSPopUpButton()
     private let routing = NSButton(checkboxWithTitle:"",target:nil,action:nil)
+    private let returnLabel = NSTextField(labelWithString:"")
+    private let returnPicker = NSPopUpButton()
+    private let returnHint = NSTextField(wrappingLabelWithString:"")
+    private var outputListener: AudioObjectPropertyListenerBlock?
     private let startup = NSButton(checkboxWithTitle:"",target:nil,action:nil)
     private let refreshButton = NSButton(title:"",target:nil,action:nil)
     private let refreshDescription = NSTextField(wrappingLabelWithString:"")
@@ -62,6 +67,20 @@ final class SettingsPanel: NSObject {
         picker.action = #selector(changeLanguage)
         routing.target = self
         routing.action = #selector(changeRouting)
+        returnPicker.target = self
+        returnPicker.action = #selector(changeReturn)
+        returnPicker.identifier = .init("returnOutput")
+        returnPicker.menu?.autoenablesItems = false
+        returnPicker.cell?.lineBreakMode = .byTruncatingMiddle
+        returnPicker.setContentCompressionResistancePriority(.defaultLow, for:.horizontal)
+        returnHint.font = .systemFont(ofSize:NSFont.smallSystemFontSize)
+        returnHint.textColor = .secondaryLabelColor
+        let outputRow = NSStackView(views:[returnLabel,returnPicker])
+        outputRow.orientation = .horizontal
+        outputRow.spacing = 12
+        returnLabel.setContentCompressionResistancePriority(.required, for:.horizontal)
+        NotificationCenter.default.addObserver(self,selector:#selector(updateOutputs),
+            name:NSPopUpButton.willPopUpNotification,object:returnPicker)
         startup.target = self
         startup.action = #selector(changeLogin)
         refreshButton.target = owner
@@ -85,7 +104,7 @@ final class SettingsPanel: NSObject {
         let divider = NSBox()
         divider.boxType = .separator
         details.font = .systemFont(ofSize:12)
-        let stack = NSStackView(views:[row, separator, routing, startup, hint, divider, details, refreshRow])
+        let stack = NSStackView(views:[row, separator, routing, outputRow, returnHint, startup, hint, divider, details, refreshRow])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 14
@@ -97,6 +116,8 @@ final class SettingsPanel: NSObject {
             stack.leadingAnchor.constraint(equalTo:view.leadingAnchor,constant:24),
             stack.trailingAnchor.constraint(equalTo:view.trailingAnchor,constant:-24),
             picker.widthAnchor.constraint(equalToConstant:200),
+            outputRow.widthAnchor.constraint(equalTo:stack.widthAnchor),
+            returnHint.widthAnchor.constraint(equalTo:stack.widthAnchor),
             separator.widthAnchor.constraint(equalTo:stack.widthAnchor),
             divider.widthAnchor.constraint(equalTo:stack.widthAnchor),
             details.widthAnchor.constraint(equalTo:stack.widthAnchor),
@@ -106,7 +127,69 @@ final class SettingsPanel: NSObject {
         NotificationCenter.default.addObserver(self,selector:#selector(closed),name:NSWindow.willCloseNotification,object:window)
         NotificationCenter.default.addObserver(self,selector:#selector(update),name:NSWindow.didBecomeKeyNotification,object:window)
     }
-    @objc private func closed() { owner.visibleSettings = nil }
+    @objc private func closed() {
+        owner.visibleSettings = nil
+        if let listener = outputListener {
+            var key = Audio.address(kAudioHardwarePropertyDevices)
+            AudioObjectRemovePropertyListenerBlock(Audio.system,&key,.main,listener)
+            outputListener = nil
+        }
+    }
+
+    @objc func updateOutputs() {
+        let t = owner.language.text
+        let selected = owner.returnMode
+        returnLabel.stringValue = t("Return audio to","Повертати звук на")
+        returnPicker.setAccessibilityLabel(returnLabel.stringValue)
+        returnPicker.removeAllItems()
+        func add(_ title: String, _ mode: ReturnMode, disabled: Bool = false) {
+            let item = NSMenuItem(title:title,action:nil,keyEquivalent:"")
+            item.representedObject = mode
+            item.isEnabled = !disabled
+            item.toolTip = title
+            returnPicker.menu?.addItem(item)
+            if mode == selected { returnPicker.select(item) }
+        }
+        add(t("Auto · Previous device","Авто · Попередній пристрій"),.auto)
+        add(t("System default","Системний вихід"),.system)
+        let choices = owner.outputList().filter(\.canReturn).sorted {
+            if $0.name == $1.name { return $0.uid < $1.uid }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+        if !choices.isEmpty { returnPicker.menu?.addItem(.separator()) }
+        var counts = [String:Int]()
+        for device in choices {
+            counts[device.name,default:0] += 1
+            let index = counts[device.name] ?? 1
+            let title = index == 1 ? device.name : "\(device.name) (\(index))"
+            let mode = ReturnMode.device(uid:device.uid,name:device.name)
+            if case let .device(uid, _) = selected, uid == device.uid {
+                add(title,selected)
+            } else {
+                add(title,mode)
+            }
+        }
+        switch selected {
+        case .auto:
+            returnHint.stringValue = t("Returns to the previous output, or built-in audio if it’s unavailable.",
+                "Якщо попередній вихід недоступний, звук повернеться на вбудований.")
+        case .system:
+            returnHint.stringValue = t("Leaves the output to macOS. It may stay on INZONE Game while the USB receiver is connected.",
+                "Вихід вибирає macOS. З під’єднаним USB-приймачем звук може залишитися на INZONE Game.")
+        case let .device(uid,name):
+            if !choices.contains(where: { $0.uid == uid }) {
+                add(name + t(" (unavailable)"," (недоступний)"),selected,disabled:true)
+            }
+            returnHint.stringValue = t("If unavailable, uses the previous output, then built-in audio.",
+                "Якщо пристрій недоступний, спочатку використовується попередній вихід, потім вбудований.")
+        }
+        returnPicker.isEnabled = owner.enabled
+    }
+    @objc private func changeReturn() {
+        guard let choice = returnPicker.selectedItem?.representedObject as? ReturnMode else { return }
+        owner.returnMode = choice
+        updateOutputs()
+    }
     func updateDetails() {
         let t = owner.language.text
         let info = owner.info
@@ -119,6 +202,16 @@ final class SettingsPanel: NSObject {
         if details.stringValue != text { details.stringValue = text }
     }
     func show() {
+        if outputListener == nil {
+            let listener: AudioObjectPropertyListenerBlock = { [weak self] _,_ in
+                guard let self, self.window.isVisible else { return }
+                self.updateOutputs()
+            }
+            var key = Audio.address(kAudioHardwarePropertyDevices)
+            if AudioObjectAddPropertyListenerBlock(Audio.system,&key,.main,listener) == 0 {
+                outputListener = listener
+            }
+        }
         owner.visibleSettings = self
         update()
         NSApp.activate(ignoringOtherApps:true)
@@ -134,6 +227,7 @@ final class SettingsPanel: NSObject {
         picker.selectItem(at:Language.allCases.firstIndex(of:owner.preference)!)
         routing.title = t("Automatically switch audio for INZONE","Автоматично перемикати звук для INZONE")
         routing.state = owner.enabled ? .on : .off
+        updateOutputs()
         startup.title = t("Open at login","Запускати при вході в систему")
         startup.state = login.enabled ? .on : .off
         refreshButton.title = t("Refresh","Оновити")
@@ -150,7 +244,7 @@ final class SettingsPanel: NSObject {
         owner.preference = Language.allCases[picker.indexOfSelectedItem]
         update()
     }
-    @objc private func changeRouting() { owner.enabled = routing.state == .on }
+    @objc private func changeRouting() { owner.enabled = routing.state == .on; updateOutputs() }
     @objc private func changeLogin() {
         do { try login.setEnabled(startup.state == .on) }
         catch { NSAlert(error:error).beginSheetModal(for:window) }

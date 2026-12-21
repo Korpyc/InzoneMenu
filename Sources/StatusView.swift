@@ -67,11 +67,10 @@ final class StatusView: NSView {
             battery.contentTintColor = info.charging ? .systemGreen : .labelColor
             level.textColor = percent <= 10 ? .systemRed : .labelColor
         }
-        let chat = "INZONE H9 / INZONE H7 - Chat"
         output.stringValue = name == game ? "INZONE Game" : name == chat ? "INZONE Chat" :
             name.isEmpty ? t("No audio output","Немає аудіовиходу") : name
         output.toolTip = name
-        let symbol = name == mac ? "laptopcomputer" : (name == game || name == chat || name.hasPrefix("WH-")) ? "headphones" : "speaker.wave.2.fill"
+        let symbol = (name == game || name == chat || name.hasPrefix("WH-")) ? "headphones" : "speaker.wave.2.fill"
         outputIcon.image = NSImage(systemSymbolName:symbol,accessibilityDescription:nil)
         caption.stringValue = t("Current audio output","Поточний аудіовихід")
         setAccessibilityLabel(["INZONE H9 / H7",state.stringValue,level.stringValue,caption.stringValue,output.stringValue].joined(separator:", "))

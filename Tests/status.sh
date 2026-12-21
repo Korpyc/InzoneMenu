@@ -18,6 +18,10 @@ final class TestLogin: LoginControl {
     var needsApproval = false
     func setEnabled(_ flag: Bool) throws { enabled = flag }
 }
+var outputs = [Output(uid:"first",name:"Test screen"),
+               Output(uid:"second",name:"Test screen"),
+               Output(uid:"sony",name:game),Output(uid:"voice",name:chat)]
+menu.outputList = { outputs }
 let loginControl = TestLogin()
 menu.settings = SettingsPanel(menu,login:loginControl)
 menu.settings.update()
@@ -26,7 +30,31 @@ func descendants(_ view:NSView) -> [NSView] {
 }
 let panel = app.windows.first { $0.title.hasPrefix("InzoneMenu —") }!
 let views = descendants(panel.contentView!)
-let picker = views.compactMap { $0 as? NSPopUpButton }.first!
+let pickers = views.compactMap { $0 as? NSPopUpButton }
+let picker = pickers.first { $0.identifier?.rawValue != "returnOutput" }!
+let outputPicker = pickers.first { $0.identifier?.rawValue == "returnOutput" }!
+precondition(menu.returnMode == .auto)
+precondition(outputPicker.itemArray.filter { !$0.isSeparatorItem }.count == 4)
+func chooseOutput(_ title: String) {
+    outputPicker.selectItem(withTitle:title)
+    precondition(outputPicker.sendAction(outputPicker.action,to:outputPicker.target))
+}
+chooseOutput("Test screen (2)")
+let pinned = ReturnMode.device(uid:"second",name:"Test screen")
+precondition(menu.returnMode == pinned)
+outputs.removeAll()
+menu.settings.updateOutputs()
+precondition(outputPicker.title.contains("Test screen") && menu.returnMode == pinned)
+outputs = [Output(uid:"second",name:"Renamed display")]
+menu.settings.updateOutputs()
+precondition(outputPicker.title == "Renamed display")
+outputPicker.selectItem(at:1)
+precondition(outputPicker.sendAction(outputPicker.action,to:outputPicker.target))
+precondition(menu.returnMode == .system)
+outputPicker.selectItem(at:0)
+precondition(outputPicker.sendAction(outputPicker.action,to:outputPicker.target))
+precondition(menu.returnMode == .auto)
+print("Output picker: duplicate names, reconnect, missing device, manual mode and Auto passed")
 let checks = views.compactMap { $0 as? NSButton }.filter { !($0 is NSPopUpButton) }
 var scans = 0
 menu.detectReceiver = { scans += 1; return -1 }
@@ -73,7 +101,7 @@ precondition(menu.enabled)
 print("Login checkbox, language persistence and localized errors passed")
 let routing = checks.first { $0.title.hasPrefix("Automatically") }!
 routing.performClick(nil)
-precondition(!menu.enabled)
+precondition(!menu.enabled && !outputPicker.isEnabled)
 routing.performClick(nil)
 precondition(menu.enabled)
 menu.info.issue = nil
