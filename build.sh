@@ -27,7 +27,7 @@ mkdir -p build
 stage=$(mktemp -d)
 app="$stage/InzoneMenu.app"
 bin="$app/Contents/MacOS/InzoneMenu"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 compile() {
     local obj="$1" out="$2"
     shift 2
@@ -43,6 +43,7 @@ else
     compile build/receiver.o "$bin"
 fi
 cp Info.plist "$app/Contents/"
+cp Resources/Arc.icns "$app/Contents/Resources/"
 xattr -cr "$app"
 if [[ "$identity" == "-" ]]; then
     echo "No signing profile. Using ad hoc signing for development."
