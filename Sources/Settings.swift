@@ -40,7 +40,7 @@ struct LoginItem: LoginControl {
 }
 
 final class SettingsPanel: NSObject {
-    private let window = NSWindow(contentRect:NSRect(x:0,y:0,width:450,height:566),
+    private let window = NSWindow(contentRect:NSRect(x:0,y:0,width:450,height:606),
                                   styleMask:[.titled,.closable], backing:.buffered, defer:false)
     private let languageLabel = NSTextField(labelWithString:"")
     private let picker = NSPopUpButton()
@@ -62,11 +62,16 @@ final class SettingsPanel: NSObject {
     private let details = NSTextField(wrappingLabelWithString:"")
     private let hint = NSTextField(wrappingLabelWithString:"")
     private let login: LoginControl
+    private let tabs = NSSegmentedControl(labels:["General","Headset"],trackingMode:.selectOne,target:nil,action:nil)
+    private let headsetPane: HeadsetPane
+    private var general: NSStackView!
+    var headsetVisible: Bool { tabs.selectedSegment == 1 }
     private unowned let owner: MenuApp
 
     init(_ owner: MenuApp, login: LoginControl = LoginItem()) {
         self.login = login
         self.owner = owner
+        headsetPane = HeadsetPane(owner)
         super.init()
         window.isReleasedWhenClosed = false
         window.center()
@@ -134,9 +139,26 @@ final class SettingsPanel: NSObject {
         stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
         let view = window.contentView!
+        general = stack
         view.addSubview(stack)
+        tabs.target = self
+        tabs.action = #selector(changeTab)
+        tabs.selectedSegment = 0
+        tabs.segmentDistribution = .fillEqually
+        headsetPane.isHidden = true
+        for child in [tabs as NSView,headsetPane] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(child)
+        }
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo:view.topAnchor,constant:22),
+            tabs.centerXAnchor.constraint(equalTo:view.centerXAnchor),
+            tabs.topAnchor.constraint(equalTo:view.topAnchor,constant:14),
+            tabs.widthAnchor.constraint(equalToConstant:260),
+            headsetPane.leadingAnchor.constraint(equalTo:view.leadingAnchor,constant:24),
+            headsetPane.topAnchor.constraint(equalTo:view.topAnchor,constant:60),
+            headsetPane.widthAnchor.constraint(equalToConstant:402),
+            headsetPane.heightAnchor.constraint(equalToConstant:535),
+            stack.topAnchor.constraint(equalTo:view.topAnchor,constant:62),
             stack.leadingAnchor.constraint(equalTo:view.leadingAnchor,constant:24),
             stack.trailingAnchor.constraint(equalTo:view.trailingAnchor,constant:-24),
             picker.widthAnchor.constraint(equalToConstant:200),
@@ -216,7 +238,14 @@ final class SettingsPanel: NSObject {
         owner.returnMode = choice
         updateOutputs()
     }
+    func syncAlerts() { headsetPane.syncPermission() }
+    @objc private func changeTab() {
+        general.isHidden = headsetVisible
+        headsetPane.isHidden = !headsetVisible
+        if headsetVisible { headsetPane.refresh(); headsetPane.syncPermission(); owner.pollFeature() }
+    }
     func updateDetails() {
+        if headsetVisible { headsetPane.refresh() }
         let t = owner.language.text
         let info = owner.info
         let receiver = info.present ? t("USB receiver connected","USB-приймач підключено") :
@@ -255,6 +284,9 @@ final class SettingsPanel: NSObject {
         selectedAction = updates.action()
     }
     @objc func update() {
+        if headsetVisible { headsetPane.syncPermission() }
+        tabs.setLabel(owner.language.text("General","Загальні"),forSegment:0)
+        tabs.setLabel(owner.language.text("Headset","Навушники"),forSegment:1)
         MainActor.assumeIsolated { updateVersion() }
         let t = owner.language.text
         updateDetails()

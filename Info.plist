@@ -4,8 +4,8 @@
 <key>CFBundleExecutable</key><string>InzoneMenu</string>
 <key>CFBundleName</key><string>InzoneMenu</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>10</string>
-<key>CFBundleShortVersionString</key><string>1.6.1</string>
+<key>CFBundleVersion</key><string>11</string>
+<key>CFBundleShortVersionString</key><string>1.7</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>en</string><string>uk</string></array>
 <key>LSMinimumSystemVersion</key><string>14.0</string>

@@ -3,6 +3,8 @@ import AppKit
 /// A single noninteractive menu header. Native menu actions follow the separator.
 final class StatusView: NSView {
     override var isFlipped: Bool { true }
+    private let title = NSTextField(labelWithString:"")
+    private let mic = NSImageView()
     private let state = NSTextField(labelWithString:"")
     private let indicator = NSImageView()
     private let level = NSTextField(labelWithString:"")
@@ -14,10 +16,10 @@ final class StatusView: NSView {
     init(_ info: Headset, output name: String, language: Language) {
         super.init(frame:NSRect(x:0,y:0,width:260,height:101))
         let headset = NSImageView()
-        let title = NSTextField(labelWithString:"INZONE H9 / H7")
         for (view, rect) in [
             (headset as NSView, NSRect(x:13,y:15,width:23,height:23)),
-            (title, NSRect(x:43,y:7,width:202,height:18)),
+            (title, NSRect(x:43,y:7,width:170,height:18)),
+            (mic,NSRect(x:224,y:7,width:20,height:17)),
             (indicator, NSRect(x:45,y:30,width:8,height:8)),
             (state, NSRect(x:56,y:26,width:115,height:17)),
             (battery, NSRect(x:178,y:25,width:26,height:18)),
@@ -50,9 +52,16 @@ final class StatusView: NSView {
 
     required init?(coder: NSCoder) { fatalError("Programmatic view") }
 
-    func update(_ info: Headset, output name: String, language: Language) {
+    func update(_ info: Headset, output name: String, language: Language, features: HeadsetFeatures? = nil) {
         let t = language.text
         let linked = info.battery != nil
+        title.stringValue = linked ? features?.model ?? "INZONE H9 / H7" : "INZONE H9 / H7"
+        mic.isHidden = !linked || features?.micMuted == nil
+        if let muted = features?.micMuted {
+            mic.toolTip = muted ? t("Microphone muted","Мікрофон вимкнено") : t("Microphone on","Мікрофон увімкнено")
+            mic.image = NSImage(systemSymbolName:muted ? "mic.slash.fill" : "mic.fill",accessibilityDescription:mic.toolTip)
+            mic.contentTintColor = muted ? .secondaryLabelColor : .systemGreen
+        }
         let failed = info.issue != nil
         state.stringValue = failed ? t("Check settings","До налаштувань") :
             linked ? t("Connected","Підключено") : t("Disconnected","Не підключено")
@@ -73,6 +82,6 @@ final class StatusView: NSView {
         let symbol = (name == game || name == chat || name.hasPrefix("WH-")) ? "headphones" : "speaker.wave.2.fill"
         outputIcon.image = NSImage(systemSymbolName:symbol,accessibilityDescription:nil)
         caption.stringValue = t("Current audio output","Поточний аудіовихід")
-        setAccessibilityLabel(["INZONE H9 / H7",state.stringValue,level.stringValue,caption.stringValue,output.stringValue].joined(separator:", "))
+        setAccessibilityLabel([title.stringValue,state.stringValue,level.stringValue,caption.stringValue,output.stringValue].joined(separator:", "))
     }
 }

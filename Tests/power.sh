@@ -14,6 +14,13 @@ func waitFor(_ seconds: Double) {
     RunLoop.main.run(until: Date().addingTimeInterval(seconds))
     menu.worker.sync {}
 }
+func waitForPollCompletion() {
+    let deadline = Date().addingTimeInterval(2)
+    while menu.request != nil && Date() < deadline {
+        RunLoop.main.run(until:Date().addingTimeInterval(0.01))
+    }
+    precondition(menu.request == nil)
+}
 func idle() {
     precondition(menu.pollTimer == nil && menu.request == nil)
 }
@@ -31,7 +38,7 @@ precondition(reads == 0)
 print("IOKit registered, real Sony port status:",sonyPresent(), "simulated absent reads:",reads)
 attached = true
 menu.checkReceiver()
-waitFor(0.2)
+waitForPollCompletion()
 precondition(reads == 1 && menu.pollTimer?.isValid == true)
 center.post(name:NSWorkspace.willSleepNotification,object:nil)
 let before = checks
@@ -42,7 +49,7 @@ idle()
 precondition(reads == 1 && checks == before)
 print("No reads or discovery during simulated sleep")
 center.post(name:NSWorkspace.didWakeNotification,object:nil)
-waitFor(0.2)
+waitForPollCompletion()
 precondition(reads == 2 && menu.pollTimer?.isValid == true)
 menu.poll()
 let stale = menu.request!
@@ -63,5 +70,5 @@ center.post(name:NSWorkspace.didWakeNotification,object:nil)
 idle()
 print("Wake, removal, reconnection, stale results and wake without receiver passed")
 SWIFT
-swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift Sources/StatusView.swift Sources/BalanceView.swift Sources/VolumeView.swift Sources/VolumeKeys.swift Sources/Updates.swift build/power/main.swift build/receiver.o -framework IOKit -o build/power/test
+swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift Sources/StatusView.swift Sources/BalanceView.swift Sources/VolumeView.swift Sources/VolumeKeys.swift Sources/HeadsetFeatures.swift Sources/HeadsetPane.swift Sources/Updates.swift build/power/main.swift build/receiver.o -framework IOKit -o build/power/test
 build/power/test

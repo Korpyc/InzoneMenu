@@ -79,7 +79,7 @@ static uint8_t checksum(const uint8_t *p, int n) {
 // MDR GET or SET. Command type is independent of the payload length.
 static int exchange(int fd, uint8_t event, const uint8_t *payload, int count, uint8_t *result) {
     int set = count > 0;
-    uint8_t request[15] = {1,0,252,8+count,150,195,65,event,1+set,1,0};
+    uint8_t request[16] = {1,0,252,8+count,150,195,65,event,1+set,1,0};
     if (set) memcpy(request+11,payload,count);
     request[11+count] = checksum(request+4,7+count);
     if (tcflush(fd,TCIFLUSH) || write(fd,request,12+count) != 12+count) return -1;
@@ -120,4 +120,20 @@ int sonySetVolume(int fd, int level, uint8_t *current) {
     int n = exchange(fd,33,payload,3,reply);
     if (n == 3) memcpy(current,reply,3);
     return n;
+}
+
+// Dedicated allowlist for the headset's multi-byte settings. Never write
+// identification, microphone state or unsupported fields.
+int sonySetFeature(int fd, uint8_t event, const uint8_t *p, int count) {
+    if (!p) return -1;
+    switch (event) {
+        case 35: if (count != 2 || p[0] > 10) return -1; break;
+        case 65: if (count != 4 || p[0] > 2 || p[1] < 1 || p[1] > 20 || p[3] > 1) return -1; break;
+        case 66: if (count != 3 || p[0] > 1 || p[1] > 1 || p[2] > 1 || p[0]+p[1]+p[2] < 2) return -1; break;
+        case 67: if (count != 1 || p[0] > 3) return -1; break;
+        case 130: if (count != 1 || p[0] > 1) return -1; break;
+        default: return -1;
+    }
+    uint8_t reply[256];
+    return exchange(fd,event,p,count,reply);
 }

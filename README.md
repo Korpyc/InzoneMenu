@@ -2,7 +2,7 @@
 
 Check the battery level of your first-generation Sony INZONE H7 or H9 from the macOS menu bar. InzoneMenu can also switch audio to your headset when you turn it on and back to your preferred output when you turn it off.
 
-**[Download InzoneMenu 1.6.1](https://github.com/Korpyc/InzoneMenu/releases/download/v1.6.1/InzoneMenu-1.6.1-universal.dmg)** · macOS 14 or later · Apple Silicon and Intel · No Xcode required
+**[Download InzoneMenu 1.7](https://github.com/Korpyc/InzoneMenu/releases/download/v1.7/InzoneMenu-1.7-universal.dmg)** · macOS 14 or later · Apple Silicon and Intel · No Xcode required
 
 The menu and settings are available in English and Ukrainian. InzoneMenu is an independent project with no affiliation with Sony.
 
@@ -12,11 +12,11 @@ The menu and settings are available in English and Ukrainian. InzoneMenu is an i
 2. Set the switch on your first-generation USB receiver (`054c:0e53`) to **PC** and connect it to your Mac. Quit any other tools that poll the receiver.
 3. Open **InzoneMenu**. Click the headphones icon in the menu bar to check the connection, battery level, active output and auto power-off timer. Open **Settings…** for firmware and receiver details.
 
-The app has no Apple Developer ID signature or notarization. Starting with 1.6, releases use a persistent self-signed certificate. If macOS blocks the first launch because it cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Only open the app if you trust the download. The [release notes](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.6.1) include the disk image’s SHA-256 checksum.
+The app has no Apple Developer ID signature or notarization. Starting with 1.6, releases use a persistent self-signed certificate. If macOS blocks the first launch because it cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Only open the app if you trust the download. The [release notes](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.7) include the disk image’s SHA-256 checksum.
 
 ## Audio switching
 
-In **Settings → Return audio to**, choose what happens when the headset stops responding.
+In **Settings → General → Return audio to**, choose what happens when the headset stops responding.
 
 - **Auto · Previous device** (default) saves the output active just before InzoneMenu switches to Game. If that device is unavailable, the app tries built-in audio.
 - **System default** leaves the output choice to macOS on disconnect. A connected USB receiver can keep INZONE Game selected even while the headset is off.
@@ -25,6 +25,12 @@ In **Settings → Return audio to**, choose what happens when the headset stops 
 InzoneMenu identifies return devices by their Core Audio UID. It can switch from an external display, USB interface, Bluetooth headphones or built-in audio to INZONE Game. It leaves INZONE Chat alone. A manual switch away from Game takes precedence when the headset turns off. If the receiver itself is unplugged, macOS handles the output change.
 
 After two missed replies, **audio can play through your speakers**, even during a wireless dropout. If no suitable device is available, InzoneMenu leaves the output unchanged. Alerts follow the main output if both previously used the same device. The microphone stays unchanged.
+
+## Headset settings
+
+The menu identifies the connected H9 or H7 and shows the microphone mute switch reported by the receiver. InzoneMenu does not record audio. Open **Settings → Headset** to adjust sidetone (how much of your own voice you hear) or enable low battery notifications. Alerts are off by default. They fire when the reported charge reaches or drops below 20%, 10% and 5%. If the headset skips multiple thresholds, only the current level is announced.
+
+On the H9, choose **Noise Control** in the menu or select a mode in **Settings → Headset**. Select **Ambient** to adjust the ambient sound level and Voice Focus. The pane also offers the NC/AMB button cycle, the power-on noise mode and Auto LED Off. Changes are sent to the headset and checked by reading the setting again. H7 support is based on protocol data and has not been tested on hardware.
 
 ## Headset volume
 
@@ -83,10 +89,10 @@ Starting with 1.4, InzoneMenu checks GitHub Releases once a day for a newer stab
 
 ### Publishing a signed update
 
-Run `./build.sh --universal` on the signing Mac and package the already signed app at the path in `build/staged`. Do not sign the app again with an ad hoc identity. Use a stable tag such as `v1.6.1` and name the universal disk image `InzoneMenu-1.6.1-universal.dmg`. Match the app’s short version to the tag without the leading v. Sign the final DMG with the project’s Ed25519 key using the [Sparkle signing tools](https://sparkle-project.org/documentation/publishing/). Run this on the release Mac with the existing key in the login Keychain.
+Run `./build.sh --universal` on the signing Mac and package the already signed app at the path in `build/staged`. Do not sign the app again with an ad hoc identity. Use a stable tag such as `v1.7` and name the universal disk image `InzoneMenu-1.7-universal.dmg`. Match the app’s short version to the tag without the leading v. Sign the final DMG with the project’s Ed25519 key using the [Sparkle signing tools](https://sparkle-project.org/documentation/publishing/). Run this on the release Mac with the existing key in the login Keychain.
 
 ```sh
-sign_update --account local.inzone.menu -p InzoneMenu-1.6.1-universal.dmg
+sign_update --account local.inzone.menu -p InzoneMenu-1.7-universal.dmg
 ```
 
 Paste the resulting Base64 signature in place of SIGNATURE on its own line in the GitHub release notes, then attach the unchanged DMG.

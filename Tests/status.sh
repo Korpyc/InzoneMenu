@@ -293,6 +293,62 @@ menu.stopPolling()
 print("Cached controls, volume key routing and relative hardware steps passed")
 print("Game/Chat menu visibility, read-only sync, slider, double click, missing values and closed-menu idle passed")
 
+let features = menu.features
+precondition(features.next(menu:false,settings:false) == .model)
+features.values = [.model:[0],.mic:[1,255,255],.ambient:[2,20,255,0],.sidetone:[5,255],.cycle:[1,1,1],.startup:[3],.led:[0]]
+precondition(features.h9 && features.micMuted == true)
+precondition(Feature.ambient.modified([2,20,255,0],index:1,value:7) == [2,7,255,0])
+precondition(Feature.ambient.modified([0,20,255,0],index:3,value:1) == nil)
+precondition(Feature.ambient.modified([2,20,255,0],index:2,value:1) == nil)
+precondition(Feature.mic.modified([1,255,255],index:0,value:0) == nil)
+precondition(Feature.sidetone.modified([5,255],index:0,value:4) == [4,255])
+precondition(!Feature.sidetone.valid([11,0]) && !Feature.cycle.valid([0,1,0]))
+for key in features.values.keys { features.lastRead[key] = .distantPast }
+precondition(features.next(menu:false,settings:false) == nil)
+menu.menuNeedsUpdate(menu.menu)
+let noiseEntry = menu.menu.items.first { $0.submenu?.items.count == 3 }!
+precondition(!noiseEntry.isHidden && noiseEntry.submenu!.items[2].state == .on)
+let tabs = views.compactMap { $0 as? NSSegmentedControl }.first { $0.segmentCount == 2 }!
+let pane = views.compactMap { $0 as? HeadsetPane }.first!
+tabs.selectedSegment = 1
+precondition(tabs.sendAction(tabs.action,to:tabs.target))
+panel.contentView!.layoutSubtreeIfNeeded()
+precondition(!pane.isHidden && panel.contentView!.bounds.contains(pane.frame))
+let modes = pane.subviews.compactMap { $0 as? NSSegmentedControl }.first!
+precondition(modes.selectedSegment == 2 && modes.isEnabled)
+let alertBox = checks.first { $0.title.hasPrefix("Low battery alerts") }!
+let notificationSettings = checks.first { $0.title == "Notification Settings…" }!
+menu.defaults.set(true,forKey:"batteryAlertsPending")
+menu.settings.updateDetails()
+menu.settings.updateDetails()
+precondition(alertBox.state == .on && !notificationSettings.isHidden && pane.bounds.contains(notificationSettings.frame))
+menu.defaults.set(false,forKey:"batteryAlertsPending")
+menu.defaults.set(true,forKey:"batteryAlerts")
+menu.settings.updateDetails()
+precondition(alertBox.state == .on && notificationSettings.isHidden)
+menu.defaults.set(false,forKey:"batteryAlerts")
+menu.settings.updateDetails()
+precondition(alertBox.state == .off && notificationSettings.isHidden)
+print("Pending, authorized and disabled alert controls passed")
+let oldToken = Progress(totalUnitCount:1)
+features.token = oldToken
+features.pending.append(FeatureChange(feature:.ambient,index:0,value:1))
+precondition(features.display(.ambient)?.first == 1 && features.values[.ambient]?.first == 2)
+menu.stopPolling()
+precondition(oldToken.isCancelled && features.pending.isEmpty && features.values.isEmpty)
+features.values = [.model:[1],.mic:[0,255,255]]
+menu.settings.updateDetails()
+menu.menuNeedsUpdate(menu.menu)
+precondition(modes.isHidden && !features.supports(.ambient) && features.supports(.sidetone))
+precondition(menu.menu.items.first { $0.submenu?.items.count == 3 }!.isHidden)
+var lastAlert = 0
+for (percent,expected) in [(40,0),(20,20),(19,20),(10,10),(11,10),(4,5),(5,5),(70,0)] {
+    lastAlert = BatteryThreshold.next(percent,charging:false,last:lastAlert)
+    precondition(lastAlert == expected)
+}
+precondition(BatteryThreshold.next(5,charging:true,last:5) == 0)
+print("Headset settings, H9/H7 menus, cancellation, reserved bytes and battery thresholds passed")
+
 SWIFT
-swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift Sources/StatusView.swift Sources/BalanceView.swift Sources/VolumeView.swift Sources/VolumeKeys.swift Sources/Updates.swift build/iconcheck/main.swift build/receiver.o -framework IOKit -o build/iconcheck/test
+swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift Sources/StatusView.swift Sources/BalanceView.swift Sources/VolumeView.swift Sources/VolumeKeys.swift Sources/HeadsetFeatures.swift Sources/HeadsetPane.swift Sources/Updates.swift build/iconcheck/main.swift build/receiver.o -framework IOKit -o build/iconcheck/test
 build/iconcheck/test

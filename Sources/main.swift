@@ -137,6 +137,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var menuOpen = false
     var pendingBalance: Int?
     weak var statusView: StatusView?
+    let features = HeadsetFeatures()
+    let alerts = BatteryAlerts()
+    private weak var noiseItem: NSMenuItem?
     private var headsetItems: [NSMenuItem] = []
     private weak var timerMenu: NSMenu?
     weak var visibleSettings: SettingsPanel?
@@ -176,6 +179,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         updates.changed = { [weak self] in self?.visibleSettings?.updateVersion() }
         updates.schedule()
+        if defaults.bool(forKey:"batteryAlertsPending") || defaults.bool(forKey:"batteryAlerts") { settings.syncAlerts() }
         configureKeys()
         menu.delegate = self
         status.menu = menu
@@ -187,6 +191,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
     }
     func stopPolling() {
+        features.reset()
         pollTimer?.invalidate()
         pollTimer = nil
         request?.cancel()
@@ -299,6 +304,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 if self.setting != nil || self.pendingBalance != nil || self.pendingVolume != nil ||
                     (!control && self.menuOpen && mix == .skip && result.battery != nil) { self.poll(); return }
+                self.pollFeature()
                 // Measure from request start so a 450 ms timeout counts toward the interval.
                 let elapsed = ProcessInfo.processInfo.systemUptime - started
                 let delay = max(0.05, self.router.pollInterval - elapsed)
@@ -329,7 +335,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             if next.balance == nil { next.balance = info.balance }
             info = next
-        } else if router.linked != true || snapshot.issue != nil { info = snapshot }
+            alerts.check(info,defaults:defaults,language:language)
+        } else if router.linked != true || snapshot.issue != nil { features.reset(); info = snapshot }
         render()
     }
     func render() {
@@ -359,7 +366,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let current = Audio.name(Audio.current())
         button.toolTip = description + charging + " · " + current
         if menuOpen {
-            statusView?.update(info, output:current, language:language)
+            statusView?.update(info, output:current, language:language, features:features)
             updateHeadsetItems()
         }
         if menuOpen, let volumeView {
@@ -380,6 +387,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateHeadsetItems() {
         let hidden = info.battery == nil
         for entry in headsetItems where entry.isHidden != hidden { entry.isHidden = hidden }
+        noiseItem?.isHidden = hidden || !features.h9
+        let mode = features.values[.ambient]?.first
+        for option in noiseItem?.submenu?.items ?? [] {
+            option.state = mode == UInt8(option.tag) ? .on : .off
+            option.isEnabled = mode != nil && features.busy != .ambient && !features.pending.contains { $0.feature == .ambient }
+        }
         for entry in timerMenu?.items ?? [] {
             let state: NSControl.StateValue = entry.tag == info.minutes ? .on : .off
             if entry.state != state { entry.state = state }
@@ -409,6 +422,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         headsetItems.removeAll()
         menu.removeAllItems()
         let header = StatusView(info, output:Audio.name(Audio.current()), language:language)
+        header.update(info,output:Audio.name(Audio.current()),language:language,features:features)
         statusView = header
         let summary = NSMenuItem()
         summary.view = header
@@ -440,6 +454,14 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item(t("Auto Power Off","Автовимкнення"),nil,"timer").submenu = times
         timerMenu = times
         headsetItems = Array(menu.items.dropFirst(start))
+        let noise = NSMenu()
+        noise.autoenablesItems = false
+        let modes = [t("Off","Вимкнено"),t("Noise cancelling","Шумозаглушення"),t("Ambient sound","Прозорість")]
+        for (index,title) in modes.enumerated() {
+            item(title,#selector(selectNoise(_:)),nil,in:noise).tag = index
+        }
+        noiseItem = item(t("Noise Control","Керування шумом"),nil,"waveform")
+        noiseItem?.submenu = noise
         updateHeadsetItems()
         if updates.showInMenu {
             let entry = item(updates.title(language),updates.busy ? nil : #selector(updateApp(_:)),"arrow.down.circle")
@@ -449,6 +471,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item(t("Quit InzoneMenu","Завершити InzoneMenu"),#selector(quit)).keyEquivalent = "q"
     }
     @MainActor @objc func updateApp(_ sender:NSMenuItem) { (sender.representedObject as? () -> Void)?() }
+    @objc func selectNoise(_ sender:NSMenuItem) { changeFeature(.ambient,value:sender.tag) }
     @objc func showSettings() { settings.show() }
     @objc func timerChanged(_ sender:NSMenuItem) { setting = sender.tag; poll() }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
