@@ -63,5 +63,5 @@ center.post(name:NSWorkspace.didWakeNotification,object:nil)
 idle()
 print("Wake, removal, reconnection, stale results and wake without receiver passed")
 SWIFT
-swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift Sources/StatusView.swift build/power/main.swift build/receiver.o -framework IOKit -o build/power/test
+swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift Sources/StatusView.swift Sources/Updates.swift build/power/main.swift build/receiver.o -framework IOKit -o build/power/test
 build/power/test

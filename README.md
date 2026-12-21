@@ -2,7 +2,7 @@
 
 Check the battery level of your first-generation Sony INZONE H7 or H9 from the macOS menu bar. InzoneMenu can also switch audio to your headset when you turn it on and back to your preferred output when you turn it off.
 
-**[Download InzoneMenu 1.3](https://github.com/Korpyc/InzoneMenu/releases/download/v1.3/InzoneMenu-1.3-universal.dmg)** · macOS 14 or later · Apple Silicon and Intel · No Xcode required
+**[Download InzoneMenu 1.4](https://github.com/Korpyc/InzoneMenu/releases/download/v1.4/InzoneMenu-1.4-universal.dmg)** · macOS 14 or later · Apple Silicon and Intel · No Xcode required
 
 The menu and settings are available in English and Ukrainian. InzoneMenu is an independent project with no affiliation with Sony.
 
@@ -12,7 +12,7 @@ The menu and settings are available in English and Ukrainian. InzoneMenu is an i
 2. Set the switch on your first-generation USB receiver (`054c:0e53`) to **PC** and connect it to your Mac. Quit any other tools that poll the receiver.
 3. Open **InzoneMenu**. Click the headphones icon in the menu bar to check the connection, battery level, active output and auto power-off timer. Open **Settings…** for firmware and receiver details.
 
-The app is ad hoc signed and has no Apple Developer ID signature or notarization. If macOS blocks the first launch because it cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Only open the app if you trust the download. The [release notes](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.3) include the disk image’s SHA-256 checksum.
+The app is ad hoc signed and has no Apple Developer ID signature or notarization. If macOS blocks the first launch because it cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Only open the app if you trust the download. The [release notes](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.4) include the disk image’s SHA-256 checksum.
 
 ## Audio switching
 
@@ -60,3 +60,23 @@ If you used the LaunchAgent from an earlier release, the checkbox recognizes tha
 Run `./Tests/run.sh` in a graphical macOS session. The tests cover the build, routing decisions, battery indicator, polling suspension and wake handling. No headset is required.
 
 To check a physical receiver, quit the app, connect the receiver and run `/Applications/InzoneMenu.app/Contents/MacOS/InzoneMenu --probe`. The output includes headset status and audio device names. Check for personal information before sharing it.
+
+## Updates
+
+Starting with 1.4, InzoneMenu checks GitHub Releases once a day for a newer stable version. Only release metadata is requested during a check. Disable daily checks or check manually in Settings. If an update is available, choose **Download** in the menu or Settings. After signature verification, choose **Install and Restart** when convenient. Quitting discards the in-memory download. If installation fails, open the release page and install the DMG manually.
+
+### Publishing a signed update
+
+Use a stable tag such as `v1.4` and name the universal disk image `InzoneMenu-1.4-universal.dmg`. Match the app’s short version to the tag without the leading v. Sign the final DMG with the project’s Ed25519 key using the [Sparkle signing tools](https://sparkle-project.org/documentation/publishing/). Run this on the release Mac with the existing key in the login Keychain.
+
+```sh
+sign_update --account local.inzone.menu -p InzoneMenu-1.4-universal.dmg
+```
+
+Paste the resulting Base64 signature in place of SIGNATURE on its own line in the GitHub release notes, then attach the unchanged DMG.
+
+```html
+<!-- InzoneMenu-Ed25519: SIGNATURE -->
+```
+
+Keep the private key backed up securely outside the repository. The public key is pinned in `Sources/Updates.swift`. This signature verifies the disk image independently of Apple Developer ID and notarization.

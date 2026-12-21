@@ -143,5 +143,5 @@ for (battery, charging) in [(nil,false),(70,false),(70,true),(10,true),(10,false
     print(title.string,button.alphaValue,charging)
 }
 SWIFT
-swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift Sources/StatusView.swift build/iconcheck/main.swift build/receiver.o -framework IOKit -o build/iconcheck/test
+swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift Sources/StatusView.swift Sources/Updates.swift build/iconcheck/main.swift build/receiver.o -framework IOKit -o build/iconcheck/test
 build/iconcheck/test

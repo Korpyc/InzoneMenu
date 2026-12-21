@@ -40,7 +40,7 @@ struct LoginItem: LoginControl {
 }
 
 final class SettingsPanel: NSObject {
-    private let window = NSWindow(contentRect:NSRect(x:0,y:0,width:450,height:426),
+    private let window = NSWindow(contentRect:NSRect(x:0,y:0,width:450,height:524),
                                   styleMask:[.titled,.closable], backing:.buffered, defer:false)
     private let languageLabel = NSTextField(labelWithString:"")
     private let picker = NSPopUpButton()
@@ -49,6 +49,10 @@ final class SettingsPanel: NSObject {
     private let returnPicker = NSPopUpButton()
     private let returnHint = NSTextField(wrappingLabelWithString:"")
     private var outputListener: AudioObjectPropertyListenerBlock?
+    private let automatic = NSButton(checkboxWithTitle:"",target:nil,action:nil)
+    private let versionButton = NSButton(title:"",target:nil,action:nil)
+    private let versionLabel = NSTextField(wrappingLabelWithString:"")
+    private var selectedAction: (() -> Void)?
     private let startup = NSButton(checkboxWithTitle:"",target:nil,action:nil)
     private let refreshButton = NSButton(title:"",target:nil,action:nil)
     private let refreshDescription = NSTextField(wrappingLabelWithString:"")
@@ -81,6 +85,17 @@ final class SettingsPanel: NSObject {
         returnLabel.setContentCompressionResistancePriority(.required, for:.horizontal)
         NotificationCenter.default.addObserver(self,selector:#selector(updateOutputs),
             name:NSPopUpButton.willPopUpNotification,object:returnPicker)
+        automatic.target = self
+        automatic.action = #selector(changeChecks)
+        versionButton.target = self
+        versionButton.action = #selector(updateApp)
+        versionButton.setContentCompressionResistancePriority(.required, for:.horizontal)
+        versionLabel.font = .systemFont(ofSize:NSFont.smallSystemFontSize)
+        versionLabel.textColor = .secondaryLabelColor
+        let versionRow = NSStackView(views:[versionButton, versionLabel])
+        versionRow.spacing = 12
+        let line = NSBox()
+        line.boxType = .separator
         startup.target = self
         startup.action = #selector(changeLogin)
         refreshButton.target = owner
@@ -104,7 +119,7 @@ final class SettingsPanel: NSObject {
         let divider = NSBox()
         divider.boxType = .separator
         details.font = .systemFont(ofSize:12)
-        let stack = NSStackView(views:[row, separator, routing, outputRow, returnHint, startup, hint, divider, details, refreshRow])
+        let stack = NSStackView(views:[row, separator, routing, outputRow, returnHint, startup, hint, divider, details, refreshRow, line, automatic, versionRow])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 14
@@ -121,6 +136,8 @@ final class SettingsPanel: NSObject {
             separator.widthAnchor.constraint(equalTo:stack.widthAnchor),
             divider.widthAnchor.constraint(equalTo:stack.widthAnchor),
             details.widthAnchor.constraint(equalTo:stack.widthAnchor),
+            versionRow.widthAnchor.constraint(equalTo:stack.widthAnchor),
+            line.widthAnchor.constraint(equalTo:stack.widthAnchor),
             refreshRow.widthAnchor.constraint(equalTo:stack.widthAnchor),
             hint.widthAnchor.constraint(equalTo:stack.widthAnchor)
         ])
@@ -217,7 +234,19 @@ final class SettingsPanel: NSObject {
         NSApp.activate(ignoringOtherApps:true)
         window.makeKeyAndOrderFront(nil)
     }
+    @MainActor @objc private func changeChecks() { owner.updates.automatic = automatic.state == .on }
+    @objc private func updateApp() { selectedAction?() }
+    @MainActor func updateVersion() {
+        let updates = owner.updates
+        automatic.title = owner.language.text("Check daily for updates on GitHub","Щодня перевіряти оновлення на GitHub")
+        automatic.state = updates.automatic ? .on : .off
+        versionButton.title = updates.title(owner.language)
+        versionButton.isEnabled = !updates.busy
+        versionLabel.stringValue = updates.detail(owner.language)
+        selectedAction = updates.action()
+    }
     @objc func update() {
+        MainActor.assumeIsolated { updateVersion() }
         let t = owner.language.text
         updateDetails()
         window.title = "InzoneMenu — " + t("Settings","Налаштування")

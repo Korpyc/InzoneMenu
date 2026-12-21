@@ -57,6 +57,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var pollTimer: Timer?
     var setting: Int?
     var nextRefresh = Date.distantPast
+    @MainActor lazy var updates = Updates()
     lazy var settings = SettingsPanel(self)
     var defaults = UserDefaults.standard
     var preference: Language {
@@ -81,6 +82,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         set { defaults.set(!newValue,forKey:"manual") }
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        updates.changed = { [weak self] in self?.visibleSettings?.updateVersion() }
+        updates.schedule()
         menu.delegate = self
         status.menu = menu
         status.button?.imagePosition = .imageLeading
@@ -238,11 +241,20 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             item(t("Auto Power Off","Автовимкнення"),nil,"timer").submenu = times
         }
+        if updates.showInMenu {
+            let entry = item(updates.title(language),updates.busy ? nil : #selector(updateApp(_:)),"arrow.down.circle")
+            entry.representedObject = updates.action()
+        }
         item(t("Settings…","Налаштування…"),#selector(showSettings),"gearshape").keyEquivalent = ","
         item(t("Quit InzoneMenu","Завершити InzoneMenu"),#selector(quit)).keyEquivalent = "q"
     }
+    @MainActor @objc func updateApp(_ sender:NSMenuItem) { (sender.representedObject as? () -> Void)?() }
     @objc func showSettings() { settings.show() }
     @objc func timerChanged(_ sender:NSMenuItem) { setting = sender.tag; poll() }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if case .installing = updates.state { return .terminateCancel }
+        return .terminateNow
+    }
     @objc func quit() { NSApp.terminate(nil) }
 }
 
