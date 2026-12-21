@@ -89,8 +89,30 @@ struct Headset {
     }
 }
 
+// Keep the native template symbol so macOS handles menu bar tint and highlights.
+final class MicrophoneDot: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    var dotRect: NSRect {
+        guard let button = superview as? NSStatusBarButton,
+              let image = button.cell?.imageRect(forBounds:button.bounds) else { return .zero }
+        let icon = convert(image,from:button)
+        return NSRect(x:(icon.maxX - 5).rounded(), y:max(1,convert(button.bounds,from:button).midY - 8).rounded(),width:6,height:6)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let circle = NSBezierPath(ovalIn:dotRect)
+        NSColor.black.withAlphaComponent(0.70).setStroke()
+        circle.lineWidth = 2
+        circle.stroke()
+        NSColor.systemGreen.setFill()
+        circle.fill()
+    }
+}
+
 final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let status = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
+    private let micDot = MicrophoneDot()
     let menu = NSMenu()
     let worker = DispatchQueue(label:"sony.serial")
     var router = Router()
@@ -364,7 +386,16 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.attributedTitle = title
         let charging = info.charging ? " · " + t("Charging","Заряджаються") : ""
         let current = Audio.name(Audio.current())
-        button.toolTip = description + charging + " · " + current
+        let muted = linked ? features.micMuted : nil
+        let microphone = muted.map { $0 ? t("Microphone muted","Мікрофон вимкнено") : t("Microphone on","Мікрофон увімкнено") }
+        if micDot.superview == nil {
+            micDot.frame = button.bounds
+            micDot.autoresizingMask = [.width,.height]
+            button.addSubview(micDot)
+        }
+        micDot.isHidden = muted != false
+        button.toolTip = [description + charging,microphone,current].compactMap { $0 }.joined(separator:" · ")
+        button.setAccessibilityLabel([description,microphone].compactMap { $0 }.joined(separator:", "))
         if menuOpen {
             statusView?.update(info, output:current, language:language, features:features)
             updateHeadsetItems()

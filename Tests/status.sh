@@ -304,7 +304,32 @@ precondition(Feature.mic.modified([1,255,255],index:0,value:0) == nil)
 precondition(Feature.sidetone.modified([5,255],index:0,value:4) == [4,255])
 precondition(!Feature.sidetone.valid([11,0]) && !Feature.cycle.valid([0,1,0]))
 for key in features.values.keys { features.lastRead[key] = .distantPast }
+precondition(features.next(menu:false,settings:false) == .mic)
+features.lastRead[.mic] = Date()
 precondition(features.next(menu:false,settings:false) == nil)
+button.imagePosition = .imageLeading
+menu.render()
+let dot = button.subviews.compactMap { $0 as? MicrophoneDot }.first!
+precondition(dot.isHidden && button.toolTip!.contains("Microphone muted"))
+let mutedTitle = button.attributedTitle.string
+features.values[.mic] = [0,255,255]
+menu.render()
+RunLoop.main.run(until:Date().addingTimeInterval(0.1))
+let badgeFrame = button.convert(dot.dotRect,from:dot)
+print("Mic geometry",button.bounds,badgeFrame,button.cell!.titleRect(forBounds:button.bounds))
+precondition(!dot.isHidden && button.toolTip!.contains("Microphone on"))
+precondition(button.attributedTitle.string == mutedTitle && dot.hitTest(.zero) == nil)
+precondition(dot.bounds.contains(dot.dotRect) && dot.dotRect.width == 6)
+precondition(button.bounds.contains(badgeFrame) && abs(badgeFrame.midY - button.bounds.midY - (button.isFlipped ? 5 : -5)) < 1 && badgeFrame.maxX < button.cell!.titleRect(forBounds:button.bounds).minX)
+let linkedInfo = menu.info
+menu.info = Headset()
+menu.render()
+precondition(dot.isHidden)
+menu.info = linkedInfo
+features.values[.mic] = nil
+menu.render()
+precondition(dot.isHidden && !button.toolTip!.contains("Microphone"))
+print("Menu bar microphone on, muted, unknown, disconnected and stable title passed")
 menu.menuNeedsUpdate(menu.menu)
 let noiseEntry = menu.menu.items.first { $0.submenu?.items.count == 3 }!
 precondition(!noiseEntry.isHidden && noiseEntry.submenu!.items[2].state == .on)

@@ -97,15 +97,16 @@ final class HeadsetFeatures {
     func next(menu: Bool, settings: Bool, now: Date = Date()) -> Feature? {
         if model == nil {
             guard let last = lastRead[.model] else { return .model }
-            return (menu || settings) && now.timeIntervalSince(last) >= 5 ? .model : nil
+            return now.timeIntervalSince(last) >= 5 ? .model : nil
         }
         var list: [Feature] = [.mic,.ambient,.sidetone]
         if settings { list += [.cycle,.startup,.led] }
         return list.filter { f in
             guard supports(f) else { return false }
             guard let date = lastRead[f] else { return true }
+            if f == .mic { return now.timeIntervalSince(date) >= (values[f] == nil ? 2 : 0.7) }
             if values[f] == nil { return (menu || settings) && now.timeIntervalSince(date) > 5 }
-            if f == .mic || f == .ambient { return (menu || settings) && now.timeIntervalSince(date) >= 0.8 }
+            if f == .ambient { return (menu || settings) && now.timeIntervalSince(date) >= 0.8 }
             return settings && now.timeIntervalSince(date) >= 12
         }.min { (lastRead[$0] ?? .distantPast) < (lastRead[$1] ?? .distantPast) }
     }
@@ -133,7 +134,7 @@ extension MenuApp {
     }
 
     // One optional read at a time on the same serial queue as battery and
-    // volume. No periodic feature polling when the menu and settings are closed.
+    // volume. Only mic status needs periodic refresh with both views closed.
     func pollFeature() {
         guard Bundle.main.bundleIdentifier == "local.inzone.menu", !sleeping, receiverPresent,
               info.battery != nil, features.token == nil, pendingVolume == nil, pendingBalance == nil else { return }
@@ -146,13 +147,14 @@ extension MenuApp {
             CFRunLoopPerformBlock(CFRunLoopGetMain(),CFRunLoopMode.commonModes.rawValue) {
                 guard let self, self.features.token === token, !token.isCancelled else { return }
                 let f = self.features
+                let previous = f.values[feature]
                 f.token = nil
                 f.active = nil
                 f.lastRead[feature] = Date()
                 if let bytes = result.data { f.values[feature] = bytes }
                 else if feature == .mic { f.values[feature] = nil }
                 if change != nil { f.failed = result.confirmed ? nil : feature }
-                self.render()
+                if feature != .mic || previous != f.values[feature] { self.render() }
                 if !f.pending.isEmpty || self.request == nil { self.pollFeature() }
             }
             CFRunLoopWakeUp(CFRunLoopGetMain())
