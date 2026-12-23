@@ -36,7 +36,13 @@ After two missed replies, **audio can play through your speakers**, even during 
 
 ## Microphone switching
 
-**Settings → General → Automatically switch microphone for INZONE** switches the macOS default input to INZONE Chat when the headset connects. It remembers the previous microphone independently of the output. When the headset turns off, InzoneMenu restores that microphone if Chat is still selected. If the previous microphone is unavailable, it tries the built-in microphone. If you selected another input manually, it keeps your choice.
+**Settings → General → Automatically switch microphone for INZONE** switches the macOS default input to INZONE Chat when the headset connects. If InzoneMenu switched the input and Chat is still selected when the headset turns off, **Fallback microphone** controls what happens next.
+
+- **Auto · Previous device** restores the previous microphone, then tries the built-in microphone if needed. This is the default.
+- **System default** leaves the choice to macOS. Chat may remain selected while the USB receiver is connected.
+- **A specific microphone** takes priority when available. If it disappears, InzoneMenu follows the Auto order and remembers your choice for future sessions.
+
+A manual input change takes precedence. If no suitable microphone is available, InzoneMenu leaves the input unchanged.
 
 The microphone setting initially follows your existing audio switching preference. You can then change either setting independently. Apps with their own microphone selection must use the system default to follow macOS. Raising the boom mutes the headset microphone without changing inputs. When the headset disconnects, a call using the system default may pick up sound from the restored microphone.
 
@@ -62,7 +68,7 @@ With the headset connected, open the menu to adjust the hardware mix between Gam
 
 InzoneMenu uses IOKit to detect the receiver and Core Audio to switch outputs. It requires no virtual audio driver, SwiftBar, Python or SwitchAudioSource. See the [INZONE protocol documentation](https://github.com/jpcarranza94/inzone-h9-mac/blob/main/docs/protocol.md) for the message format.
 
-The app checks for a headset response every 0.55 seconds while connected and every 1.5 seconds while the headset is off. It stops polling when the receiver is unplugged or the Mac goes to sleep, discards pending results and checks for the receiver again on wake. It writes the auto power-off setting only when you choose a value from the menu.
+The app checks for a headset response every 0.55 seconds while connected and every 1.5 seconds while the headset is off. With the menu and settings closed, unchanged battery reports skip menu bar redraws. Volume and balance commands still interrupt background status reads. It stops polling when the receiver is unplugged or the Mac goes to sleep, discards pending results and checks for the receiver again on wake. It writes the auto power-off setting only when you choose a value from the menu.
 
 ## Build from source
 

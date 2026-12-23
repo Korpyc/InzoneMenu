@@ -22,6 +22,7 @@ var outputs = [AudioDevice(uid:"first",name:"Test screen"),
                AudioDevice(uid:"second",name:"Test screen"),
                AudioDevice(uid:"sony",name:game),AudioDevice(uid:"voice",name:chat)]
 menu.outputList = { outputs }
+menu.inputList = { [] }
 let loginControl = TestLogin()
 menu.settings = SettingsPanel(menu,login:loginControl)
 menu.settings.update()
@@ -31,7 +32,8 @@ func descendants(_ view:NSView) -> [NSView] {
 let panel = app.windows.first { $0.title.hasPrefix("InzoneMenu —") }!
 let views = descendants(panel.contentView!)
 let pickers = views.compactMap { $0 as? NSPopUpButton }
-let picker = pickers.first { $0.identifier?.rawValue != "returnOutput" }!
+let picker = pickers.first { $0.identifier == nil }!
+let inputPicker = pickers.first { $0.identifier?.rawValue == "returnInput" }!
 let outputPicker = pickers.first { $0.identifier?.rawValue == "returnOutput" }!
 precondition(menu.returnMode == .auto)
 precondition(outputPicker.itemArray.filter { !$0.isSeparatorItem }.count == 4)
@@ -149,10 +151,55 @@ menu.inputRouter = Router(headsetName:chat)
 menu.routeInput(false)
 menu.routeInput(false)
 precondition(selectedMic == usbMic && inputWrites == 7)
-micRouting.performClick(nil)
-precondition(!menu.switchMicrophone)
+precondition(menu.inputReturnMode == .auto && inputPicker.isEnabled)
+func chooseMic(_ title: String) {
+    menu.settings.updateOutputs()
+    precondition(inputPicker.itemTitles.contains(title) && !inputPicker.itemTitles.contains(chat))
+    inputPicker.selectItem(withTitle:title)
+    precondition(inputPicker.sendAction(inputPicker.action,to:inputPicker.target))
+    precondition(menu.returnMode == .auto && !outputPicker.isEnabled)
+}
+inputs.append(AudioDevice(uid:"aaa",name:usbMic.name))
+chooseMic("USB Microphone (2)")
+let fixedMic = ReturnMode.device(uid:usbMic.uid,name:usbMic.name)
+precondition(menu.inputReturnMode == fixedMic)
+inputs = [localMic,chatMic,AudioDevice(uid:usbMic.uid,name:"Studio")]
+menu.settings.updateOutputs()
+precondition(inputPicker.title == "Studio")
+selectedMic = localMic
 menu.routeInput(true)
-precondition(selectedMic == usbMic && inputWrites == 7)
+menu.inputRouter = Router(headsetName:chat)
+menu.routeInput(false)
+menu.routeInput(false)
+precondition(selectedMic.name == "Studio")
+selectedMic = localMic
+menu.routeInput(true)
+inputs = [localMic,chatMic]
+menu.settings.updateOutputs()
+precondition(inputPicker.title.contains("unavailable") && menu.inputReturnMode == fixedMic)
+menu.routeInput(false)
+menu.routeInput(false)
+precondition(selectedMic == localMic)
+inputs.append(usbMic)
+menu.routeInput(true)
+selectedMic = localMic
+menu.routeInput(false)
+menu.routeInput(false)
+precondition(selectedMic == localMic && menu.inputReturnMode == fixedMic)
+chooseMic("System default")
+menu.routeInput(true)
+menu.routeInput(false)
+menu.routeInput(false)
+precondition(selectedMic == chatMic && menu.inputReturnMode == .system)
+chooseMic("Auto · Previous device")
+precondition(menu.inputReturnMode == .auto)
+selectedMic = usbMic
+let previousWrites = inputWrites
+micRouting.performClick(nil)
+precondition(!menu.switchMicrophone && !inputPicker.isEnabled)
+menu.routeInput(true)
+precondition(selectedMic == usbMic && inputWrites == previousWrites)
+print("Fallback microphone picker, duplicate names, rename, unavailable, manual and system passed")
 print("Independent microphone routing, manual override, delayed input, fallback and restart passed")
 routing.performClick(nil)
 precondition(menu.enabled)

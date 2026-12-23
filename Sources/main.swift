@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 
 enum BalanceRequest: Equatable {
     case skip, read, set(Int)
@@ -192,13 +193,18 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     var language: Language { preference.resolved() }
     var outputList: () -> [AudioDevice] = Audio.outputs
+    private func savedMode(_ key: String) -> ReturnMode {
+        guard let data = defaults.data(forKey:key),
+              let mode = try? JSONDecoder().decode(ReturnMode.self,from:data) else { return .auto }
+        return mode
+    }
     var returnMode: ReturnMode {
-        get {
-            guard let data = defaults.data(forKey:"returnMode"),
-                  let mode = try? JSONDecoder().decode(ReturnMode.self,from:data) else { return .auto }
-            return mode
-        }
+        get { savedMode("returnMode") }
         set { defaults.set(try? JSONEncoder().encode(newValue),forKey:"returnMode") }
+    }
+    var inputReturnMode: ReturnMode {
+        get { savedMode("inputReturnMode") }
+        set { defaults.set(try? JSONEncoder().encode(newValue),forKey:"inputReturnMode") }
     }
     var enabled: Bool {
         get { !defaults.bool(forKey:"manual") }
@@ -234,11 +240,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let saved = inputRouter.previous
         // Only restore a microphone this app actually switched away from.
-        inputRouter.update(live,enabled:switchMicrophone && (live || saved != nil),mode:.auto,
+        inputRouter.update(live,enabled:switchMicrophone && (live || saved != nil),mode:inputReturnMode,
                            current:selectedInput,available:inputList,change:switchInput)
         if inputRouter.linked == false && inputRouter.settled { inputRouter.previous = nil }
         if inputRouter.previous != saved { defaults.set(inputRouter.previous,forKey:"previousInputUID") }
     }
+
+    private var followsOutput = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         updates.changed = { [weak self] in self?.visibleSettings?.updateVersion() }
@@ -248,6 +256,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         status.menu = menu
         status.button?.imagePosition = .imageLeading
+        // Keep the tooltip current even with no USB receiver or status polls.
+        var key = Audio.address(Audio.output)
+        followsOutput = AudioObjectAddPropertyListenerBlock(Audio.system,&key,.main) { [weak self] _,_ in
+            self?.render()
+        } == noErr
         render()
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self,selector:#selector(willSleep),name:NSWorkspace.willSleepNotification,object:nil)
@@ -386,13 +399,16 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func apply(_ snapshot: Headset) {
         let live = snapshot.battery != nil
         if snapshot.issue == nil || live {
-            routeInput(live)
-            if router.linked == nil { router.previous = defaults.string(forKey:"previousOutputUID") }
-            let saved = router.previous
-            router.update(live, enabled:enabled, mode:returnMode, current:Audio.selected,
-                          available:outputList, change:Audio.change)
-            if router.previous != saved { defaults.set(router.previous,forKey:"previousOutputUID") }
+            if inputRouter.needsUpdate(live) { routeInput(live) }
+            if router.needsUpdate(live) {
+                if router.linked == nil { router.previous = defaults.string(forKey:"previousOutputUID") }
+                let saved = router.previous
+                router.update(live, enabled:enabled, mode:returnMode, current:Audio.selected,
+                              available:outputList, change:Audio.change)
+                if router.previous != saved { defaults.set(router.previous,forKey:"previousOutputUID") }
+            }
         }
+        let batteryChanged = info.battery != snapshot.battery || info.charging != snapshot.charging
         if live {
             var next = snapshot
             if next.volume == nil {
@@ -403,8 +419,14 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             if next.balance == nil { next.balance = info.balance }
             info = next
-            alerts.check(info,defaults:defaults,language:language)
-        } else if router.linked != true || snapshot.issue != nil { features.reset(); info = snapshot }
+            if batteryChanged { alerts.check(info,defaults:defaults,language:language) }
+        } else if router.linked != true || snapshot.issue != nil {
+            if info.battery != nil { features.reset() }
+            info = snapshot
+        }
+        // Mic changes render on feature completion. Keep open controls live,
+        // and fall back to polling the tooltip if CoreAudio registration failed.
+        guard batteryChanged || menuOpen || visibleSettings != nil || !followsOutput else { return }
         render()
     }
     func render() {

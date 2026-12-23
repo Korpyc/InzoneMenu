@@ -56,6 +56,9 @@ final class SettingsPanel: NSObject {
     private let returnLabel = NSTextField(labelWithString:"")
     private let returnPicker = NSPopUpButton()
     private let returnHint = NSTextField(wrappingLabelWithString:"")
+    private let inputLabel = NSTextField(labelWithString:"")
+    private let inputPicker = NSPopUpButton()
+    private let inputHint = NSTextField(wrappingLabelWithString:"")
     private var outputListener: AudioObjectPropertyListenerBlock?
     private let automatic = NSButton(checkboxWithTitle:"",target:nil,action:nil)
     private let versionButton = NSButton(title:"",target:nil,action:nil)
@@ -90,20 +93,25 @@ final class SettingsPanel: NSObject {
         microphone.action = #selector(changeMicrophone)
         routing.target = self
         routing.action = #selector(changeRouting)
-        returnPicker.target = self
-        returnPicker.action = #selector(changeReturn)
-        returnPicker.identifier = .init("returnOutput")
-        returnPicker.menu?.autoenablesItems = false
-        returnPicker.cell?.lineBreakMode = .byTruncatingMiddle
-        returnPicker.setContentCompressionResistancePriority(.defaultLow, for:.horizontal)
-        returnHint.font = .systemFont(ofSize:NSFont.smallSystemFontSize)
-        returnHint.textColor = .secondaryLabelColor
-        let outputRow = NSStackView(views:[returnLabel,returnPicker])
-        outputRow.orientation = .horizontal
-        outputRow.spacing = 12
-        returnLabel.setContentCompressionResistancePriority(.required, for:.horizontal)
-        NotificationCenter.default.addObserver(self,selector:#selector(updateOutputs),
-            name:NSPopUpButton.willPopUpNotification,object:returnPicker)
+        func deviceRow(_ label: NSTextField, _ picker: NSPopUpButton, _ hint: NSTextField, _ id: String) -> NSStackView {
+            picker.target = self
+            picker.action = #selector(changeReturn(_:))
+            picker.identifier = .init(id)
+            picker.menu?.autoenablesItems = false
+            picker.cell?.lineBreakMode = .byTruncatingMiddle
+            picker.setContentCompressionResistancePriority(.defaultLow, for:.horizontal)
+            hint.font = .systemFont(ofSize:NSFont.smallSystemFontSize)
+            hint.textColor = .secondaryLabelColor
+            let row = NSStackView(views:[label,picker])
+            row.orientation = .horizontal
+            row.spacing = 12
+            label.setContentCompressionResistancePriority(.required, for:.horizontal)
+            NotificationCenter.default.addObserver(self,selector:#selector(updateOutputs),
+                name:NSPopUpButton.willPopUpNotification,object:picker)
+            return row
+        }
+        let outputRow = deviceRow(returnLabel,returnPicker,returnHint,"returnOutput")
+        let inputRow = deviceRow(inputLabel,inputPicker,inputHint,"returnInput")
         automatic.target = self
         automatic.action = #selector(changeChecks)
         versionButton.target = self
@@ -147,7 +155,7 @@ final class SettingsPanel: NSObject {
         let divider = NSBox()
         divider.boxType = .separator
         details.font = .systemFont(ofSize:12)
-        let stack = NSStackView(views:[row, separator, routing, outputRow, returnHint, microphone, keyRow, startup, hint, divider, details, refreshRow, line, automatic, versionRow])
+        let stack = NSStackView(views:[row, separator, routing, outputRow, returnHint, microphone, inputRow, inputHint, keyRow, startup, hint, divider, details, refreshRow, line, automatic, versionRow])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 11
@@ -177,6 +185,8 @@ final class SettingsPanel: NSObject {
             stack.trailingAnchor.constraint(equalTo:view.trailingAnchor,constant:-24),
             picker.widthAnchor.constraint(equalToConstant:200),
             outputRow.widthAnchor.constraint(equalTo:stack.widthAnchor),
+            inputRow.widthAnchor.constraint(equalTo:stack.widthAnchor),
+            inputHint.widthAnchor.constraint(equalTo:stack.widthAnchor),
             returnHint.widthAnchor.constraint(equalTo:stack.widthAnchor),
             separator.widthAnchor.constraint(equalTo:stack.widthAnchor),
             divider.widthAnchor.constraint(equalTo:stack.widthAnchor),
@@ -200,9 +210,19 @@ final class SettingsPanel: NSObject {
 
     @objc func updateOutputs() {
         let t = owner.language.text
-        let selected = owner.returnMode
         returnLabel.stringValue = t("Return audio to","Повертати звук на")
+        inputLabel.stringValue = t("Fallback microphone","Резервний мікрофон")
         returnPicker.setAccessibilityLabel(returnLabel.stringValue)
+        inputPicker.setAccessibilityLabel(inputLabel.stringValue)
+        populate(returnPicker,returnHint,owner.returnMode,owner.outputList())
+        populate(inputPicker,inputHint,owner.inputReturnMode,owner.inputList())
+        returnPicker.isEnabled = owner.enabled
+        inputPicker.isEnabled = owner.switchMicrophone
+    }
+    private func populate(_ returnPicker: NSPopUpButton, _ returnHint: NSTextField,
+                          _ selected: ReturnMode, _ devices: [AudioDevice]) {
+        let input = returnPicker === inputPicker
+        let t = owner.language.text
         returnPicker.removeAllItems()
         func add(_ title: String, _ mode: ReturnMode, disabled: Bool = false) {
             let item = NSMenuItem(title:title,action:nil,keyEquivalent:"")
@@ -213,8 +233,8 @@ final class SettingsPanel: NSObject {
             if mode == selected { returnPicker.select(item) }
         }
         add(t("Auto · Previous device","Авто · Попередній пристрій"),.auto)
-        add(t("System default","Системний вихід"),.system)
-        let choices = owner.outputList().filter(\.canReturn).sorted {
+        add(t("System default",input ? "Системний вхід" : "Системний вихід"),.system)
+        let choices = devices.filter(\.canReturn).sorted {
             if $0.name == $1.name { return $0.uid < $1.uid }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
@@ -233,23 +253,26 @@ final class SettingsPanel: NSObject {
         }
         switch selected {
         case .auto:
-            returnHint.stringValue = t("Returns to the previous output, or built-in audio if it’s unavailable.",
+            returnHint.stringValue = input ? t("Uses the previous microphone, then the built-in microphone.",
+                "Спочатку попередній мікрофон, якщо він недоступний — вбудований.") : t("Returns to the previous output, or built-in audio if it’s unavailable.",
                 "Якщо попередній вихід недоступний, звук повернеться на вбудований.")
         case .system:
-            returnHint.stringValue = t("Leaves the output to macOS. It may stay on INZONE Game while the USB receiver is connected.",
+            returnHint.stringValue = input ? t("macOS chooses the input. It may stay on INZONE Chat.",
+                "Вхід вибирає macOS. Може залишитися INZONE Chat.") : t("Leaves the output to macOS. It may stay on INZONE Game while the USB receiver is connected.",
                 "Вихід вибирає macOS. З під’єднаним USB-приймачем звук може залишитися на INZONE Game.")
         case let .device(uid,name):
             if !choices.contains(where: { $0.uid == uid }) {
                 add(name + t(" (unavailable)"," (недоступний)"),selected,disabled:true)
             }
-            returnHint.stringValue = t("If unavailable, uses the previous output, then built-in audio.",
+            returnHint.stringValue = input ? t("If unavailable, uses the previous microphone, then the built-in one.",
+                "Якщо недоступний, вибирається попередній мікрофон, потім вбудований.") : t("If unavailable, uses the previous output, then built-in audio.",
                 "Якщо пристрій недоступний, спочатку використовується попередній вихід, потім вбудований.")
         }
-        returnPicker.isEnabled = owner.enabled
     }
-    @objc private func changeReturn() {
-        guard let choice = returnPicker.selectedItem?.representedObject as? ReturnMode else { return }
-        owner.returnMode = choice
+    @objc private func changeReturn(_ sender: NSPopUpButton) {
+        guard let choice = sender.selectedItem?.representedObject as? ReturnMode else { return }
+        if sender === inputPicker { owner.inputReturnMode = choice }
+        else { owner.returnMode = choice }
         updateOutputs()
     }
     func syncAlerts() { headsetPane.syncPermission() }
@@ -312,8 +335,8 @@ final class SettingsPanel: NSObject {
         picker.selectItem(at:Language.allCases.firstIndex(of:owner.preference)!)
         routing.title = t("Automatically switch audio for INZONE","Автоматично перемикати звук для INZONE")
         microphone.title = t("Automatically switch microphone for INZONE","Автоматично перемикати мікрофон для INZONE")
-        microphone.toolTip = t("Use INZONE Chat while connected and restore the previous microphone on disconnect.",
-                               "Вибирати INZONE Chat при підключенні й повертати попередній мікрофон при відключенні.")
+        microphone.toolTip = t("Use INZONE Chat while connected and apply your fallback choice on disconnect.",
+                               "Вибирати INZONE Chat при підключенні й враховувати вибір резервного мікрофона при відключенні.")
         microphone.state = owner.switchMicrophone ? .on : .off
         routing.state = owner.enabled ? .on : .off
         updateOutputs()
@@ -386,7 +409,10 @@ final class SettingsPanel: NSObject {
                                     configuration:NSWorkspace.OpenConfiguration(),completionHandler:nil)
         }
     }
-    @objc private func changeMicrophone() { owner.switchMicrophone = microphone.state == .on }
+    @objc private func changeMicrophone() {
+        owner.switchMicrophone = microphone.state == .on
+        updateOutputs()
+    }
     @objc private func changeRouting() {
         owner.enabled = routing.state == .on
         updateOutputs()

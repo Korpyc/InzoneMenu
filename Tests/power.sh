@@ -6,6 +6,11 @@ sed '/^if CommandLine.arguments/,$d' Sources/main.swift > build/power/main.swift
 cat >> build/power/main.swift <<'SWIFT'
 let app = NSApplication.shared
 let menu = MenuApp()
+let suite = "InzoneMenu.power." + UUID().uuidString
+menu.defaults = UserDefaults(suiteName:suite)!
+defer { menu.defaults.removePersistentDomain(forName:suite) }
+menu.enabled = false
+menu.switchMicrophone = false
 let center = NSWorkspace.shared.notificationCenter
 var attached = false
 var checks = 0
@@ -69,6 +74,23 @@ attached = false
 center.post(name:NSWorkspace.didWakeNotification,object:nil)
 idle()
 print("Wake, removal, reconnection, stale results and wake without receiver passed")
+let live = Headset(battery:70,volume:12,present:true)
+let off = Headset(present:true)
+menu.apply(live)
+let button = menu.status.button!
+button.toolTip = "idle"
+for _ in 0..<100 { menu.apply(live) }
+precondition(button.toolTip == "idle" && menu.router.pollInterval == 0.55)
+menu.apply(off)
+menu.apply(live)
+menu.apply(off)
+precondition(menu.info.battery == 70 && menu.inputRouter.linked == true)
+menu.apply(off)
+precondition(menu.info.battery == nil && menu.inputRouter.linked == false && button.toolTip != "idle")
+button.toolTip = "idle"
+for _ in 0..<100 { menu.apply(off) }
+precondition(button.toolTip == "idle" && menu.router.pollInterval == 1.5)
+print("Unchanged idle status skips redraws, polling intervals and disconnect debounce passed")
 SWIFT
 swiftc -module-cache-path build/cache -import-objc-header Sources/Receiver.h Sources/Audio.swift Sources/Route.swift Sources/USBWatcher.swift Sources/Language.swift Sources/Settings.swift Sources/StatusView.swift Sources/BalanceView.swift Sources/VolumeView.swift Sources/VolumeKeys.swift Sources/HeadsetFeatures.swift Sources/HeadsetPane.swift Sources/Updates.swift build/power/main.swift build/receiver.o -framework IOKit -o build/power/test
 build/power/test

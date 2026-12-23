@@ -36,6 +36,11 @@ struct Router {
     var settled: Bool { attempts == 0 }
     var pollInterval: Double { linked == false ? 1.5 : 0.55 }
 
+    // A good packet after a single miss must clear the disconnect counter.
+    func needsUpdate(_ live: Bool) -> Bool {
+        linked != live || !settled || misses == 1
+    }
+
     // Only a link transition can initiate routing. Retry a transient device
     // change briefly, and never follow a user to a different source on retry.
     mutating func update(_ live: Bool, enabled: Bool, mode: ReturnMode,
