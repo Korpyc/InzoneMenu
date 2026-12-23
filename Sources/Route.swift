@@ -3,7 +3,7 @@ import Foundation
 let game = "INZONE H9 / INZONE H7 - Game"
 let chat = "INZONE H9 / INZONE H7 - Chat"
 
-struct Output: Equatable {
+struct AudioDevice: Equatable {
     let uid: String
     let name: String
     var builtIn = false
@@ -15,7 +15,7 @@ enum ReturnMode: Equatable, Codable {
     case system
     case device(uid: String, name: String)
 
-    func destination(previous: String?, outputs: [Output]) -> Output? {
+    func destination(previous: String?, outputs: [AudioDevice]) -> AudioDevice? {
         guard self != .system else { return nil }
         let choices = outputs.filter(\.canReturn)
         if case let .device(uid, _) = self, let selected = choices.first(where: { $0.uid == uid }) {
@@ -26,18 +26,21 @@ enum ReturnMode: Equatable, Codable {
 }
 
 struct Router {
+    private let headsetName: String
+    init(headsetName: String = game) { self.headsetName = headsetName }
     var linked: Bool?
     var misses = 0
     var previous: String?
     private var pendingSource: String?
     private var attempts = 0
+    var settled: Bool { attempts == 0 }
     var pollInterval: Double { linked == false ? 1.5 : 0.55 }
 
     // Only a link transition can initiate routing. Retry a transient device
     // change briefly, and never follow a user to a different source on retry.
     mutating func update(_ live: Bool, enabled: Bool, mode: ReturnMode,
-                         current: () -> Output?, available: () -> [Output],
-                         change: (Output, Output) -> Bool) {
+                         current: () -> AudioDevice?, available: () -> [AudioDevice],
+                         change: (AudioDevice, AudioDevice) -> Bool) {
         misses = live ? 0 : min(2, misses + 1)
         guard live || misses == 2 else { return }
         if live != linked {
@@ -53,13 +56,13 @@ struct Router {
         pendingSource = source.uid
         if live {
             guard source.canReturn else { finish(); return }
-            guard let headset = available().first(where: { $0.name == game }) else { return }
+            guard let headset = available().first(where: { $0.name == headsetName }) else { return }
             if change(source, headset) {
                 previous = source.uid
                 finish()
             }
         } else {
-            guard source.name == game else { finish(); return }
+            guard source.name == headsetName else { finish(); return }
             guard let target = mode.destination(previous: previous, outputs: available()) else { return }
             if change(source, target) { finish() }
         }

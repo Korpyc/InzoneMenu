@@ -9,48 +9,28 @@ protocol LoginControl {
 }
 
 struct LoginItem: LoginControl {
-    let legacyURL: URL
-    private let backups: URL
+    var enabled: Bool { SMAppService.mainApp.status == .enabled }
+    var needsApproval: Bool { SMAppService.mainApp.status == .requiresApproval }
 
-    init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
-        backups = home.appendingPathComponent("Library/Application Support/InzoneMenu/Backups")
-        legacyURL = home.appendingPathComponent("Library/LaunchAgents/local.inzone.menu.plist")
-    }
+    enum Action { case register, unregister, openSettings }
 
-    // Recognize only the LaunchAgent shipped with earlier releases.
-    var legacy: Bool {
-        var metadata = stat()
-        guard lstat(legacyURL.path,&metadata) == 0,
-              metadata.st_mode & S_IFMT == S_IFREG,
-              let data = try? Data(contentsOf:legacyURL),
-              let plist = try? PropertyListSerialization.propertyList(from:data,format:nil) as? NSDictionary else { return false }
-        return plist.isEqual(to:[
-            "Label":"local.inzone.menu",
-            "ProgramArguments":["/Applications/InzoneMenu.app/Contents/MacOS/InzoneMenu"],
-            "RunAtLoad":true,
-            "KeepAlive":["SuccessfulExit":false],
-            "LimitLoadToSessionType":"Aqua"
-        ])
-    }
-
-    // Explicit one-time migration. Never register on normal launches or updates.
-    @discardableResult
-    func migrate(legacyEnabled: (URL) -> Bool = { SMAppService.statusForLegacyPlist(at:$0) == .enabled },
-                 nativeStatus: () -> SMAppService.Status = { SMAppService.mainApp.status },
-                 register: () throws -> Void = { try SMAppService.mainApp.register() }) throws -> URL? {
-        guard legacy, legacyEnabled(legacyURL) else { return nil }
-        switch nativeStatus() {
-        case .notRegistered, .notFound: try register()
-        case .enabled: break
-        case .requiresApproval: return nil
+    static func action(enabled: Bool, status: SMAppService.Status) -> Action? {
+        switch status {
+        case .enabled: return enabled ? nil : .unregister
+        case .requiresApproval: return enabled ? .openSettings : nil
+        case .notRegistered, .notFound: return enabled ? .register : nil
         @unknown default: return nil
         }
-        guard nativeStatus() == .enabled, legacy else { return nil }
-        let folder = backups.appendingPathComponent("Login-" + UUID().uuidString)
-        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
-        let archive = folder.appendingPathComponent(legacyURL.lastPathComponent)
-        try FileManager.default.moveItem(at:legacyURL,to:archive)
-        return archive
+    }
+
+    func setEnabled(_ flag: Bool) throws {
+        let service = SMAppService.mainApp
+        switch Self.action(enabled:flag,status:service.status) {
+        case .register: try service.register()
+        case .unregister: try service.unregister()
+        case .openSettings: SMAppService.openSystemSettingsLoginItems()
+        case nil: break
+        }
     }
 
     var loginStatus: String {
@@ -62,21 +42,7 @@ struct LoginItem: LoginControl {
         case .notFound: state = "notFound"
         @unknown default: state = "unknown"
         }
-        return "native=\(state) legacy=\(legacy)"
-    }
-
-    var enabled: Bool { legacy || SMAppService.mainApp.status == .enabled }
-    var needsApproval: Bool { !legacy && SMAppService.mainApp.status == .requiresApproval }
-
-    func setEnabled(_ flag: Bool) throws {
-        if flag {
-            if needsApproval { SMAppService.openSystemSettingsLoginItems() }
-            else if !enabled { try SMAppService.mainApp.register() }
-        } else {
-            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
-            // Leave the running process alone. The old job expires at logout.
-            if legacy { try FileManager.default.trashItem(at:legacyURL, resultingItemURL:nil) }
-        }
+        return "native=\(state)"
     }
 }
 
@@ -85,6 +51,7 @@ final class SettingsPanel: NSObject {
                                   styleMask:[.titled,.closable], backing:.buffered, defer:false)
     private let languageLabel = NSTextField(labelWithString:"")
     private let picker = NSPopUpButton()
+    private let microphone = NSButton(checkboxWithTitle:"",target:nil,action:nil)
     private let routing = NSButton(checkboxWithTitle:"",target:nil,action:nil)
     private let returnLabel = NSTextField(labelWithString:"")
     private let returnPicker = NSPopUpButton()
@@ -92,6 +59,7 @@ final class SettingsPanel: NSObject {
     private var outputListener: AudioObjectPropertyListenerBlock?
     private let automatic = NSButton(checkboxWithTitle:"",target:nil,action:nil)
     private let versionButton = NSButton(title:"",target:nil,action:nil)
+    private let legal = NSButton(title:"",target:nil,action:nil)
     private let versionLabel = NSTextField(wrappingLabelWithString:"")
     private var selectedAction: (() -> Void)?
     private let keys = NSButton(checkboxWithTitle:"",target:nil,action:nil)
@@ -118,6 +86,8 @@ final class SettingsPanel: NSObject {
         window.center()
         picker.target = self
         picker.action = #selector(changeLanguage)
+        microphone.target = self
+        microphone.action = #selector(changeMicrophone)
         routing.target = self
         routing.action = #selector(changeRouting)
         returnPicker.target = self
@@ -141,7 +111,10 @@ final class SettingsPanel: NSObject {
         versionButton.setContentCompressionResistancePriority(.required, for:.horizontal)
         versionLabel.font = .systemFont(ofSize:NSFont.smallSystemFontSize)
         versionLabel.textColor = .secondaryLabelColor
-        let versionRow = NSStackView(views:[versionButton, versionLabel])
+        legal.target = self
+        legal.action = #selector(showLegal)
+        legal.controlSize = .small
+        let versionRow = NSStackView(views:[versionButton, versionLabel, legal])
         versionRow.spacing = 12
         let line = NSBox()
         line.boxType = .separator
@@ -174,10 +147,10 @@ final class SettingsPanel: NSObject {
         let divider = NSBox()
         divider.boxType = .separator
         details.font = .systemFont(ofSize:12)
-        let stack = NSStackView(views:[row, separator, routing, outputRow, returnHint, keyRow, startup, hint, divider, details, refreshRow, line, automatic, versionRow])
+        let stack = NSStackView(views:[row, separator, routing, outputRow, returnHint, microphone, keyRow, startup, hint, divider, details, refreshRow, line, automatic, versionRow])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 14
+        stack.spacing = 11
         stack.translatesAutoresizingMaskIntoConstraints = false
         let view = window.contentView!
         general = stack
@@ -317,6 +290,7 @@ final class SettingsPanel: NSObject {
     @objc private func updateApp() { selectedAction?() }
     @MainActor func updateVersion() {
         let updates = owner.updates
+        legal.title = owner.language.text("License…","Ліцензія…")
         automatic.title = owner.language.text("Check daily for updates on GitHub","Щодня перевіряти оновлення на GitHub")
         automatic.state = updates.automatic ? .on : .off
         versionButton.title = updates.title(owner.language)
@@ -337,6 +311,10 @@ final class SettingsPanel: NSObject {
         picker.addItems(withTitles:[t("System Default","Як у macOS"),"English","Українська"])
         picker.selectItem(at:Language.allCases.firstIndex(of:owner.preference)!)
         routing.title = t("Automatically switch audio for INZONE","Автоматично перемикати звук для INZONE")
+        microphone.title = t("Automatically switch microphone for INZONE","Автоматично перемикати мікрофон для INZONE")
+        microphone.toolTip = t("Use INZONE Chat while connected and restore the previous microphone on disconnect.",
+                               "Вибирати INZONE Chat при підключенні й повертати попередній мікрофон при відключенні.")
+        microphone.state = owner.switchMicrophone ? .on : .off
         routing.state = owner.enabled ? .on : .off
         updateOutputs()
         owner.configureKeys()
@@ -386,7 +364,33 @@ final class SettingsPanel: NSObject {
         owner.preference = Language.allCases[picker.indexOfSelectedItem]
         update()
     }
-    @objc private func changeRouting() { owner.enabled = routing.state == .on; updateOutputs() }
+    @objc private func showLegal() {
+        let t = owner.language.text
+        let dialog = NSAlert()
+        dialog.messageText = "InzoneMenu · MIT License"
+        dialog.informativeText = "Copyright © 2026 Korpyc\n\n" + t(
+            "InzoneMenu is an independent project. Sony Corporation does not sponsor, endorse or maintain it. Sony and INZONE are trademarks of their respective owners.",
+            "InzoneMenu — незалежний проєкт. Sony Corporation не фінансує, не схвалює та не супроводжує його. Торговельні марки Sony та INZONE належать відповідним власникам.")
+        dialog.addButton(withTitle:t("Close","Закрити"))
+        dialog.addButton(withTitle:t("MIT License","Ліцензія MIT"))
+        dialog.addButton(withTitle:t("Credits","Подяки"))
+        dialog.beginSheetModal(for:window) { response in
+            let name: String
+            switch response {
+            case .alertSecondButtonReturn: name = "LICENSE"
+            case .alertThirdButtonReturn: name = "THIRD_PARTY_NOTICES.md"
+            default: return
+            }
+            guard let url = Bundle.main.resourceURL?.appendingPathComponent(name) else { return }
+            NSWorkspace.shared.open([url],withApplicationAt:URL(fileURLWithPath:"/System/Applications/TextEdit.app"),
+                                    configuration:NSWorkspace.OpenConfiguration(),completionHandler:nil)
+        }
+    }
+    @objc private func changeMicrophone() { owner.switchMicrophone = microphone.state == .on }
+    @objc private func changeRouting() {
+        owner.enabled = routing.state == .on
+        updateOutputs()
+    }
     @objc private func changeLogin() {
         do { try login.setEnabled(startup.state == .on) }
         catch { NSAlert(error:error).beginSheetModal(for:window) }

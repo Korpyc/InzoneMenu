@@ -18,9 +18,9 @@ final class TestLogin: LoginControl {
     var needsApproval = false
     func setEnabled(_ flag: Bool) throws { enabled = flag }
 }
-var outputs = [Output(uid:"first",name:"Test screen"),
-               Output(uid:"second",name:"Test screen"),
-               Output(uid:"sony",name:game),Output(uid:"voice",name:chat)]
+var outputs = [AudioDevice(uid:"first",name:"Test screen"),
+               AudioDevice(uid:"second",name:"Test screen"),
+               AudioDevice(uid:"sony",name:game),AudioDevice(uid:"voice",name:chat)]
 menu.outputList = { outputs }
 let loginControl = TestLogin()
 menu.settings = SettingsPanel(menu,login:loginControl)
@@ -45,7 +45,7 @@ precondition(menu.returnMode == pinned)
 outputs.removeAll()
 menu.settings.updateOutputs()
 precondition(outputPicker.title.contains("Test screen") && menu.returnMode == pinned)
-outputs = [Output(uid:"second",name:"Renamed display")]
+outputs = [AudioDevice(uid:"second",name:"Renamed display")]
 menu.settings.updateOutputs()
 precondition(outputPicker.title == "Renamed display")
 outputPicker.selectItem(at:1)
@@ -68,6 +68,9 @@ for (choice, expected, label, login) in [(2,"Налаштування…","По�
     precondition(views.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains(label) })
     precondition(menu.menu.item(withTitle:label) == nil)
     precondition(checks.contains { $0.title == login })
+    let licenseTitle = choice == 2 ? "Ліцензія…" : "License…"
+    let legalButton = checks.first { $0.title == licenseTitle }!
+    precondition(panel.contentView!.bounds.contains(legalButton.convert(legalButton.bounds,to:panel.contentView!)))
     let refreshTitle = choice == 2 ? "Оновити" : "Refresh"
     precondition(menu.menu.item(withTitle:refreshTitle) == nil)
     let refresh = checks.first { $0.title == refreshTitle }!
@@ -99,38 +102,70 @@ startup.performClick(nil)
 precondition(loginControl.enabled && startup.state == .on)
 precondition(menu.enabled)
 print("Login checkbox, language persistence and localized errors passed")
-let routing = checks.first { $0.title.hasPrefix("Automatically") }!
+let routing = checks.first { $0.title.hasPrefix("Automatically switch audio") }!
+let micRouting = checks.first { $0.title.hasPrefix("Automatically switch microphone") }!
+precondition(micRouting.state == .on)
+let localMic = AudioDevice(uid:"local-mic",name:"Built-in microphone",builtIn:true)
+let usbMic = AudioDevice(uid:"usb-mic",name:"USB Microphone")
+let chatMic = AudioDevice(uid:"sony-input",name:chat)
+var selectedMic = usbMic
+var inputs = [localMic,usbMic,chatMic]
+var inputWrites = 0
+menu.selectedInput = { selectedMic }
+menu.inputList = { inputs }
+menu.switchInput = { from,to in
+    precondition(from == selectedMic && inputs.contains(to))
+    inputWrites += 1
+    selectedMic = to
+    return true
+}
 routing.performClick(nil)
-precondition(!menu.enabled && !outputPicker.isEnabled)
+precondition(!menu.enabled && !outputPicker.isEnabled && menu.switchMicrophone)
+menu.routeInput(true)
+precondition(selectedMic == chatMic && menu.defaults.string(forKey:"previousInputUID") == usbMic.uid)
+menu.routeInput(false)
+precondition(selectedMic == chatMic)
+menu.routeInput(false)
+precondition(selectedMic == usbMic && menu.defaults.string(forKey:"previousInputUID") == nil)
+menu.routeInput(true)
+inputs = [localMic,chatMic]
+menu.routeInput(false)
+menu.routeInput(false)
+precondition(selectedMic == localMic)
+inputs = [localMic,usbMic,chatMic]
+menu.routeInput(true)
+selectedMic = usbMic
+menu.inputRouter = Router(headsetName:chat)
+menu.routeInput(true)
+menu.routeInput(false)
+menu.routeInput(false)
+precondition(selectedMic == usbMic && inputWrites == 5)
+inputs = [usbMic,localMic]
+menu.routeInput(true)
+inputs.append(chatMic)
+menu.routeInput(true)
+precondition(selectedMic == chatMic)
+menu.inputRouter = Router(headsetName:chat)
+menu.routeInput(false)
+menu.routeInput(false)
+precondition(selectedMic == usbMic && inputWrites == 7)
+micRouting.performClick(nil)
+precondition(!menu.switchMicrophone)
+menu.routeInput(true)
+precondition(selectedMic == usbMic && inputWrites == 7)
+print("Independent microphone routing, manual override, delayed input, fallback and restart passed")
 routing.performClick(nil)
 precondition(menu.enabled)
 menu.info.issue = nil
-let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-let old = LoginItem(home:home)
-try FileManager.default.createDirectory(at:old.legacyURL.deletingLastPathComponent(),withIntermediateDirectories:true)
-defer { try? FileManager.default.removeItem(at:home) }
-try FileManager.default.copyItem(at:URL(fileURLWithPath:"local.inzone.menu.plist"),to:old.legacyURL)
-precondition(old.legacy && old.enabled)
-let originalAgent = try Data(contentsOf:old.legacyURL)
-let inactive = try old.migrate(legacyEnabled:{ _ in false },nativeStatus:{ .notRegistered },register:{ fatalError() })
-precondition(inactive == nil && old.legacy)
-let blocked = try old.migrate(legacyEnabled:{ _ in true },nativeStatus:{ .requiresApproval },register:{ fatalError() })
-precondition(blocked == nil && old.legacy)
-var attempted = false
-let unavailable = try old.migrate(legacyEnabled:{ _ in true },nativeStatus:{ .notFound },register:{ attempted = true })
-precondition(attempted && unavailable == nil && old.legacy)
-var registrations = 0
-let archived = try old.migrate(legacyEnabled:{ _ in true },nativeStatus:{ registrations == 0 ? .notRegistered : .enabled },register:{ registrations += 1 })
-let storedAgent = try Data(contentsOf:archived!)
-precondition(storedAgent == originalAgent && !old.legacy && registrations == 1)
-let repeated = try old.migrate(legacyEnabled:{ _ in true },nativeStatus:{ .notRegistered },register:{ fatalError() })
-precondition(repeated == nil)
-try FileManager.default.createSymbolicLink(at:old.legacyURL,withDestinationURL:archived!)
-precondition(!old.legacy)
-try FileManager.default.removeItem(at:old.legacyURL)
-print("Login migration, disabled agent, approval, backup, symlink and repeated launch passed")
-try "unrelated".write(to:old.legacyURL,atomically:true,encoding:.utf8)
-precondition(!old.legacy)
+precondition(LoginItem.action(enabled:true,status:.enabled) == nil)
+precondition(LoginItem.action(enabled:false,status:.enabled) == .unregister)
+precondition(LoginItem.action(enabled:true,status:.requiresApproval) == .openSettings)
+precondition(LoginItem.action(enabled:false,status:.requiresApproval) == nil)
+precondition(LoginItem.action(enabled:true,status:.notRegistered) == .register)
+precondition(LoginItem.action(enabled:true,status:.notFound) == .register)
+precondition(LoginItem.action(enabled:false,status:.notRegistered) == nil)
+precondition(LoginItem.action(enabled:false,status:.notFound) == nil)
+print("Native login registration, approval, unregister and unchanged state passed")
 for (battery, charging) in [(nil,false),(70,false),(70,true),(10,true),(10,false),(11,false),(0,false),(nil,false)] as [(Int?,Bool)] {
     menu.info.battery = battery
     menu.info.charging = charging

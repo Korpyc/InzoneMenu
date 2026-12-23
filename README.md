@@ -2,9 +2,17 @@
 
 Check the battery level of your first-generation Sony INZONE H7 or H9 from the macOS menu bar. InzoneMenu can also switch audio to your headset when you turn it on and back to your preferred output when you turn it off.
 
-**[Download InzoneMenu 1.7.4](https://github.com/Korpyc/InzoneMenu/releases/download/v1.7.4/InzoneMenu-1.7.4-universal.dmg)** · macOS 14 or later · Apple Silicon and Intel · No Xcode required
+**[Download InzoneMenu 1.8](https://github.com/Korpyc/InzoneMenu/releases/download/v1.8/InzoneMenu-1.8-universal.dmg)** · macOS 14 or later · Apple Silicon and Intel · No Xcode required
 
 The menu and settings are available in English and Ukrainian. InzoneMenu is an independent project with no affiliation with Sony.
+
+## Screenshots
+
+| Menu | General settings | Headset settings |
+| :---: | :---: | :---: |
+| ![INZONE H9 menu with volume, Game/Chat balance and noise mode](docs/screenshots/menu.png) | ![Output, microphone and login preferences](docs/screenshots/general.png) | ![Sidetone, noise control and battery alerts](docs/screenshots/headset.png) |
+
+Captured from the macOS interface with sample headset data.
 
 ## Install
 
@@ -12,7 +20,7 @@ The menu and settings are available in English and Ukrainian. InzoneMenu is an i
 2. Set the switch on your first-generation USB receiver (`054c:0e53`) to **PC** and connect it to your Mac. Quit any other tools that poll the receiver.
 3. Open **InzoneMenu**. Click the headphones icon in the menu bar to check the connection, battery level, active output and auto power-off timer. Open **Settings…** for firmware and receiver details.
 
-The app has no Apple Developer ID signature or notarization. Starting with 1.6, releases use a persistent self-signed certificate. If macOS blocks the first launch because it cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Only open the app if you trust the download. The [release notes](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.7.4) include the disk image’s SHA-256 checksum.
+The app has no Apple Developer ID signature or notarization. Starting with 1.6, releases use a persistent self-signed certificate. If macOS blocks the first launch because it cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Only open the app if you trust the download. The [release notes](https://github.com/Korpyc/InzoneMenu/releases/tag/v1.8) include the disk image’s SHA-256 checksum.
 
 ## Audio switching
 
@@ -22,9 +30,15 @@ In **Settings → General → Return audio to**, choose what happens when the he
 - **System default** leaves the output choice to macOS on disconnect. A connected USB receiver can keep INZONE Game selected even while the headset is off.
 - **A specific device** returns to that output when available. If it disappears, the app tries the previous device and then built-in audio. Your selection stays saved for future connections.
 
-InzoneMenu identifies return devices by their Core Audio UID. It can switch from an external display, USB interface, Bluetooth headphones or built-in audio to INZONE Game. It leaves INZONE Chat alone. A manual switch away from Game takes precedence when the headset turns off. If the receiver itself is unplugged, macOS handles the output change.
+InzoneMenu identifies return devices by their Core Audio UID. It can switch from an external display, USB interface, Bluetooth headphones or built-in audio to INZONE Game. It leaves the INZONE Chat output alone. A manual switch away from Game takes precedence when the headset turns off. If the receiver itself is unplugged, macOS handles the output change.
 
-After two missed replies, **audio can play through your speakers**, even during a wireless dropout. If no suitable device is available, InzoneMenu leaves the output unchanged. Alerts follow the main output if both previously used the same device. The microphone stays unchanged.
+After two missed replies, **audio can play through your speakers**, even during a wireless dropout. If no suitable device is available, InzoneMenu leaves the output unchanged. Alerts follow the main output if both previously used the same device.
+
+## Microphone switching
+
+**Settings → General → Automatically switch microphone for INZONE** switches the macOS default input to INZONE Chat when the headset connects. It remembers the previous microphone independently of the output. When the headset turns off, InzoneMenu restores that microphone if Chat is still selected. If the previous microphone is unavailable, it tries the built-in microphone. If you selected another input manually, it keeps your choice.
+
+The microphone setting initially follows your existing audio switching preference. You can then change either setting independently. Apps with their own microphone selection must use the system default to follow macOS. Raising the boom mutes the headset microphone without changing inputs. When the headset disconnects, a call using the system default may pick up sound from the restored microphone.
 
 ## Headset settings
 
@@ -77,9 +91,7 @@ Click the headphones icon and choose **Settings…** (Налаштування�
 - **Open at login** — start InzoneMenu when you sign in. Install the app in Applications first. If prompted, allow it in System Settings → General → Login Items.
 - **Refresh** — check the USB receiver and reload the headset status manually. The app also refreshes automatically.
 
-**Open at login** uses the macOS login item for InzoneMenu. Normal app launches and updates leave your choice alone.
-
-If you still use the original LaunchAgent, you can migrate it once with `/Applications/InzoneMenu.app/Contents/MacOS/InzoneMenu --migrate-login`. The command checks that the original agent is enabled and archives its plist under `~/Library/Application Support/InzoneMenu/Backups/` only after macOS confirms the native login item is enabled. The old job may remain loaded until logout. Use `/Applications/InzoneMenu.app/Contents/MacOS/InzoneMenu --login-status` to check registration.
+InzoneMenu uses the native macOS login item. Launching or updating the app preserves your choice. To check the current status, run `/Applications/InzoneMenu.app/Contents/MacOS/InzoneMenu --login-status`.
 
 To uninstall, turn off **Open at login**, quit InzoneMenu and move the app to the Trash.
 
@@ -95,10 +107,10 @@ Starting with 1.4, InzoneMenu checks GitHub Releases once a day for a newer stab
 
 ### Publishing a signed update
 
-Run `./build.sh --universal` on the signing Mac and package the already signed app at the path in `build/staged`. Do not sign the app again with an ad hoc identity. Use a stable tag such as `v1.7.4` and name the universal disk image `InzoneMenu-1.7.4-universal.dmg`. Match the app’s short version to the tag without the leading v. Sign the final DMG with the project’s Ed25519 key using the [Sparkle signing tools](https://sparkle-project.org/documentation/publishing/). Run this on the release Mac with the existing key in the login Keychain.
+Run `./build.sh --universal` on the signing Mac and package the already signed app at the path in `build/staged`. Do not sign the app again with an ad hoc identity. Use a stable tag such as `v1.8` and name the universal disk image `InzoneMenu-1.8-universal.dmg`. Match the app’s short version to the tag without the leading v. Sign the final DMG with the project’s Ed25519 key using the [Sparkle signing tools](https://sparkle-project.org/documentation/publishing/). Run this on the release Mac with the existing key in the login Keychain.
 
 ```sh
-sign_update --account local.inzone.menu -p InzoneMenu-1.7.4-universal.dmg
+sign_update --account local.inzone.menu -p InzoneMenu-1.8-universal.dmg
 ```
 
 Paste the resulting Base64 signature in place of SIGNATURE on its own line in the GitHub release notes, then attach the unchanged DMG.
@@ -108,3 +120,9 @@ Paste the resulting Base64 signature in place of SIGNATURE on its own line in th
 ```
 
 Keep the private key backed up securely outside the repository. The public key is pinned in `Sources/Updates.swift`. This signature verifies the disk image independently of Apple Developer ID and notarization.
+
+## License and credits
+
+Copyright © 2026 Korpyc. InzoneMenu is available under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for protocol references, credits and licensing details. Both files are included in the app bundle and the disk image.
+
+InzoneMenu is independent of Sony Corporation. Sony and INZONE are trademarks of their respective owners.

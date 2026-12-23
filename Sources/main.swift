@@ -116,6 +116,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let menu = NSMenu()
     let worker = DispatchQueue(label:"sony.serial")
     var router = Router()
+    var inputRouter = Router(headsetName:chat)
+    var selectedInput: () -> AudioDevice? = Audio.selectedInput
+    var inputList: () -> [AudioDevice] = Audio.inputs
+    var switchInput: (AudioDevice,AudioDevice) -> Bool = Audio.changeInput
     var info = Headset()
     weak var volumeView: VolumeView?
     var pendingVolume: VolumeRequest?
@@ -187,7 +191,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     var language: Language { preference.resolved() }
-    var outputList: () -> [Output] = Audio.outputs
+    var outputList: () -> [AudioDevice] = Audio.outputs
     var returnMode: ReturnMode {
         get {
             guard let data = defaults.data(forKey:"returnMode"),
@@ -198,8 +202,44 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     var enabled: Bool {
         get { !defaults.bool(forKey:"manual") }
-        set { defaults.set(!newValue,forKey:"manual") }
+        set {
+            // Inherit the existing routing preference once, then keep the controls independent.
+            if defaults.object(forKey:"switchMicrophone") == nil {
+                defaults.set(enabled,forKey:"switchMicrophone")
+            }
+            defaults.set(!newValue,forKey:"manual")
+        }
     }
+    var switchMicrophone: Bool {
+        get { (defaults.object(forKey:"switchMicrophone") as? Bool) ?? enabled }
+        set {
+            defaults.set(newValue,forKey:"switchMicrophone")
+            if !newValue {
+                defaults.removeObject(forKey:"previousInputUID")
+                inputRouter.previous = nil
+            }
+            if newValue && info.battery != nil {
+                inputRouter = Router(headsetName:chat)
+                routeInput(true)
+            }
+        }
+    }
+
+    func routeInput(_ live: Bool) {
+        if inputRouter.linked == nil {
+            inputRouter.previous = defaults.string(forKey:"previousInputUID")
+            // A saved UID belongs to an existing session. A user may have
+            // selected another mic before restarting InzoneMenu.
+            if live && inputRouter.previous != nil { inputRouter.linked = true }
+        }
+        let saved = inputRouter.previous
+        // Only restore a microphone this app actually switched away from.
+        inputRouter.update(live,enabled:switchMicrophone && (live || saved != nil),mode:.auto,
+                           current:selectedInput,available:inputList,change:switchInput)
+        if inputRouter.linked == false && inputRouter.settled { inputRouter.previous = nil }
+        if inputRouter.previous != saved { defaults.set(inputRouter.previous,forKey:"previousInputUID") }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         updates.changed = { [weak self] in self?.visibleSettings?.updateVersion() }
         updates.schedule()
@@ -242,6 +282,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             watcher = USBWatcher { [weak self] in self?.checkReceiver() }
         }
         router.misses = 0
+        inputRouter.misses = 0
         nextRefresh = .distantPast
         checkReceiver(force:true)
     }
@@ -264,6 +305,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             poll()
         } else {
             router = Router()
+            inputRouter = Router(headsetName:chat)
+            defaults.removeObject(forKey:"previousInputUID")
             info = Headset()
             if watcher == nil { info.issue = .notifications }
             render()
@@ -343,6 +386,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func apply(_ snapshot: Headset) {
         let live = snapshot.battery != nil
         if snapshot.issue == nil || live {
+            routeInput(live)
             if router.linked == nil { router.previous = defaults.string(forKey:"previousOutputUID") }
             let saved = router.previous
             router.update(live, enabled:enabled, mode:returnMode, current:Audio.selected,
@@ -544,17 +588,6 @@ if CommandLine.arguments.contains("--probe") {
     print(Headset.read(), Audio.outputs().map(\.name),Audio.name(Audio.current()))
 } else if CommandLine.arguments.contains("--login-status") {
     print(LoginItem().loginStatus)
-} else if CommandLine.arguments.contains("--migrate-login") {
-    guard Bundle.main.bundleURL.path == "/Applications/InzoneMenu.app" else { exit(2) }
-    let item = LoginItem()
-    do {
-        if let backup = try item.migrate() { print("Backup: " + backup.path) }
-        print(item.loginStatus)
-        if item.legacy || !item.enabled { exit(1) }
-    } catch {
-        print(error.localizedDescription)
-        exit(1)
-    }
 } else {
     let app = NSApplication.shared
     let delegate = MenuApp()

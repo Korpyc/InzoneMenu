@@ -43,7 +43,7 @@ else
     compile build/receiver.o "$bin"
 fi
 cp Info.plist "$app/Contents/"
-cp Resources/Arc.icns "$app/Contents/Resources/"
+cp Resources/Arc.icns LICENSE THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
 xattr -cr "$app"
 if [[ "$identity" == "-" ]]; then
     echo "No signing profile. Using ad hoc signing for development."

@@ -1,18 +1,18 @@
 import Foundation
 
-let monitor = Output(uid:"screen",name:"External display")
-let twin = Output(uid:"other",name:monitor.name)
-let builtIn = Output(uid:"local",name:"Haut-parleurs",builtIn:true)
-let bluetooth = Output(uid:"bt",name:"WH-1000XM6")
-let headset = Output(uid:"sony",name:game)
-let voice = Output(uid:"chat",name:chat)
+let monitor = AudioDevice(uid:"screen",name:"External display")
+let twin = AudioDevice(uid:"other",name:monitor.name)
+let builtIn = AudioDevice(uid:"local",name:"Haut-parleurs",builtIn:true)
+let bluetooth = AudioDevice(uid:"bt",name:"WH-1000XM6")
+let headset = AudioDevice(uid:"sony",name:game)
+let voice = AudioDevice(uid:"chat",name:chat)
 let all = [headset,voice,monitor,twin,builtIn,bluetooth]
 var router = Router()
 var mode = ReturnMode.auto
 var writes = 0
-func step(_ live:Bool, _ current:Output?, _ devices:[Output] = all,
-          enabled:Bool = true, success:Bool = true) -> Output? {
-    var target: Output?
+func step(_ live:Bool, _ current:AudioDevice?, _ devices:[AudioDevice] = all,
+          enabled:Bool = true, success:Bool = true) -> AudioDevice? {
+    var target: AudioDevice?
     router.update(live,enabled:enabled,mode:mode,current:{current},available:{devices}) { from,to in
         precondition(from == current && devices.contains(to))
         writes += 1
@@ -21,12 +21,12 @@ func step(_ live:Bool, _ current:Output?, _ devices:[Output] = all,
     }
     return target
 }
-func connect(_ from:Output = monitor) {
+func connect(_ from:AudioDevice = monitor) {
     router = Router()
     precondition(step(true,from) == headset)
     precondition(router.previous == from.uid && router.pollInterval == 0.55)
 }
-func disconnect(_ current:Output = headset, _ devices:[Output] = all) -> Output? {
+func disconnect(_ current:AudioDevice = headset, _ devices:[AudioDevice] = all) -> AudioDevice? {
     precondition(step(false,current,devices) == nil)
     let result = step(false,current,devices)
     precondition(router.pollInterval == 1.5)

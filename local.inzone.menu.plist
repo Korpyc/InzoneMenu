@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>Label</key><string>local.inzone.menu</string>
-<key>ProgramArguments</key><array><string>/Applications/InzoneMenu.app/Contents/MacOS/InzoneMenu</string></array>
-<key>RunAtLoad</key><true/>
-<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
-<key>LimitLoadToSessionType</key><string>Aqua</string>
-</dict></plist>
